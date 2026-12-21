@@ -1,4 +1,4 @@
-"""Rehearse BOTH pending migrations transactionally on disposable Docker only.
+"""Rehearse all pending migrations transactionally on disposable Docker only.
 
 No hosted URL, credentials or external command arguments are accepted.
 """
@@ -6,10 +6,10 @@ import hashlib,json,pathlib,subprocess
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 COMMAND=['docker','compose','-f',str(ROOT/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-At','-v','ON_ERROR_STOP=1']
 def sql(text,check=True):
-    return subprocess.run(COMMAND,input=text.encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=check)
+    return subprocess.run(COMMAND,input=text.encode(),stdout=subprocess.PIPE,stderr=None if check else subprocess.PIPE,check=check)
 def fingerprint():
     return sql("select md5(string_agg(x,'|' order by x)) from (select pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'{}') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','kavelyq_private') union all select n.nspname||'.'||c.relname||c.relrowsecurity::text||coalesce(c.relacl::text,'{}') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in('public','kavelyq_private') and c.relkind='r' union all select row_to_json(p)::text from pg_policies p where schemaname in('public','kavelyq_private')) s;").stdout
-paths=['audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql']
+paths=['audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql','audit/workspace.pending.sql','audit/invitations.pending.sql']
 parts=[]
 for name in paths:
     text=(ROOT/name).read_text();assert text.count('begin;')>=1 and text.rstrip().endswith('commit;')
@@ -18,7 +18,22 @@ for name in paths:
 before=fingerprint()
 assert sql("select to_regprocedure('public.owner_set_staff_week_hours(uuid,jsonb)') is null and to_regclass('kavelyq_private.notification_delivery_events') is null;").stdout.strip()==b't'
 preflight=(ROOT/'audit/release-preflight.sql').read_text()
-r=sql('begin;\n'+'\n'.join(parts)+'\n'+preflight+'\nrollback;')
+r=sql('begin;\n'+'\n'.join(parts)+"""
+do $ begin
+ if has_function_privilege('anon','public.owner_workspace(jsonb)','execute') or has_table_privilege('authenticated','public.business_action_drafts','update') then raise exception 'unsafe privileges';end if;
+ begin
+  insert into auth.users(id,email) values(gen_random_uuid(),'unknown@example.invalid');
+  raise exception 'unknown accepted';
+ exception when insufficient_privilege then if sqlerrm<>'INVITATION_REQUIRED' then raise;end if;end;
+ insert into kavelyq_private.pilot_invitations values('invited@example.invalid',now()+interval '1 hour',null);
+ insert into auth.users(id,email) values(gen_random_uuid(),'Invited@example.invalid');
+ if not exists(select from kavelyq_private.pilot_invitations where used_at is not null) then raise exception 'invite not consumed';end if;
+ begin
+  insert into auth.users(id,email) values(gen_random_uuid(),'invited@example.invalid');
+  raise exception 'replay accepted';
+ exception when insufficient_privilege then if sqlerrm<>'INVITATION_REQUIRED' then raise;end if;end;
+end $;
+"""+preflight+'\nrollback;')
 report=json.loads(next(line for line in r.stdout.decode().splitlines() if line.startswith('{')))
 for key in ['weekly_migration_present','notification_migration_present','anonymous_owner_rpc_denied']:assert report[key] is True,key
 assert fingerprint()==before,'Dry-run rollback changed base schema'
