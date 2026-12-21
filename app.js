@@ -1802,7 +1802,7 @@ function ownerBookingModal(mode,b=null){
  const services=(ownerDashboardData.services||[]).map(x=>'<option value="'+x.id+'" '+(b&&x.name===b.service?"selected":"")+'>'+escLive(x.name)+' · '+escLive(money(x.price_cents/100))+'</option>').join("");
  const ownerTz=ownerDashboardData?.business?.timezone||"Europe/Vienna";const start=b?formatDateTimeLocalInZone(b.starts_at,ownerTz):"";
  const wrap=document.createElement("div");wrap.className="live-booking-modal";
- wrap.innerHTML='<div class="live-booking-card" role="dialog" aria-modal="true" aria-label="Appointment editor"><button class="modal-close" type="button" aria-label="Close appointment editor">×</button><small>LIVE DATABASE</small><h2>'+(mode==="create"?"New booking":"Manage booking")+'</h2>'+
+ wrap.innerHTML='<div class="live-booking-card" role="dialog" aria-modal="true" aria-label="Appointment editor"><button class="modal-close" type="button" aria-label="Close appointment editor">×</button><small>LIVE DATABASE</small><h2>'+(mode==="create"?"New booking":"Manage booking")+'</h2>'+(b?'<p style="overflow-wrap:anywhere">Booking reference: '+escLive(b.id)+'</p>':'')+
  (mode==="create"?'<label>Customer<input id="liveCustomer" required minlength="2" maxlength="120" placeholder="Customer name"></label><label>Professional<select id="liveStaff">'+staff+'</select></label><label>Service<select id="liveService">'+services+'</select></label>':'<p><b>'+escLive(b.customer)+'</b><br>'+escLive(b.service)+' · '+escLive(b.staff)+'</p>')+
  '<label>Date & time<input id="liveStart" required type="datetime-local" value="'+start+'"></label><div class="modal-actions">'+
  (mode==="create"?'<button class="primary" id="liveSave">Create booking</button>':'<button class="primary" id="liveMove">Reschedule</button><button class="secondary" id="liveComplete">Complete</button><button class="secondary" id="liveNoShow">No-show</button><button class="secondary" id="liveCancel">Cancel booking</button>')+'</div><span id="liveBookingStatus"></span></div>';
@@ -2236,7 +2236,7 @@ function planningPanel(id,d){
   inventory:['Stock replenishment','Units on hand','Target units',0,0]
  }[id];
  const field=(title,n,index)=>'<label>'+title+'<input required type="number" min="0" max="10000000" step="'+(id==='inventory'||(id==='simulator'&&!index)?1:0.01)+'" value="'+n+'"></label>';
- return '<section class="panel pilot-tool"><h2>'+fields[0]+'</h2><p>Temporary calculation only. Leaving this page clears the inputs.</p>'+
+ return '<section class="panel pilot-tool"><h2>'+fields[0]+'</h2><p>Save below to keep your inputs. Unsaved changes clear on navigation.</p>'+
  (id==='inventory'?'<p>Calculate one item at a time. No purchase will be placed.</p>':'<p>Known upcoming value: '+escLive(money(value))+'. Missing prices: '+Number(metrics.missingPrices)+'. Starting price: '+label+'. Assumes attendance, before costs.</p>')+
  field(fields[1],fields[3],0)+field(fields[2],fields[4],1)+'<output aria-live="polite"></output></section>';
 }
@@ -2256,16 +2256,99 @@ function bindPlanningPanel(){
  };
  panel.oninput=update;update();
 }
+function savedPanel(){
+ return '<section class="panel saved-plans"><h2>Workspace records</h2><p role="status">Loading…</p><div class="saved-body"></div></section>';
+}
+async function bindSavedPanel(){
+ const panel=$('.saved-plans');if(!panel)return;
+ const body=panel.querySelector('.saved-body'),notice=panel.querySelector('[role=status]');
+ const kind=state.module,epoch=ownerSessionEpoch,business=ownerDashboardData.business.id;
+ const active=()=>panel.isConnected&&epoch===ownerSessionEpoch&&!ownerDemoMode&&ownerDashboardData?.business.id===business;
+ let busy=false;
+ const button=(action,label)=>'<button type="button" class="secondary" data-record="'+action+'">'+label+'</button>';
+ async function request(p={}){
+  if(!active()||busy)return;
+  busy=true;panel.setAttribute('aria-busy','true');
+  try{
+   if(p.op){
+    notice.textContent='Saving…';
+    await ownerRpc('owner_workspace',{p});
+    if(!active())return;
+   }
+   const data=await ownerRpc('owner_workspace',{p:{}});
+   if(!active())return;
+   if(data.business!==business||!Array.isArray(data.items)||!Array.isArray(data.decisions))throw Error('Invalid response');
+   notice.textContent=p.op?'Saved.':'';
+   render(data);
+  }catch{
+   if(!active())return;
+   notice.textContent='Could not verify the current record. Reload before retrying. Check permissions, duplicates and linked items.';
+   body.innerHTML=button('reload','Reload workspace');
+   body.querySelector('button').onclick=()=>request();
+  }finally{busy=false;panel.removeAttribute('aria-busy');}
+ }
+ function render({items,decisions}){
+  const sites=items.filter(i=>i.kind==='locations');
+  if(['decisions','impact','grow','autopilot'].includes(kind)){
+   const measured=decisions.filter(d=>d.value!=null);
+   body.innerHTML='<p>'+decisions.filter(d=>d.executed).length+' manually executed · '+measured.length+' linked completions · '+escLive(money(measured.reduce((sum,d)=>sum+Number(d.value),0)/100))+' recorded service value. This does not establish incremental revenue or payment.</p>'+
+    decisions.map((d,i)=>'<article data-index="'+i+'"><h3>'+escLive(d.kind)+' · '+escLive(d.id.slice(0,8))+'</h3><p>'+escLive(d.status)+(d.executed?' · executed '+escLive(new Date(d.executed).toLocaleString()):'')+'</p>'+
+    (kind==='impact'||d.status==='cancelled'?'':d.linked?'<p>Outcome recorded</p>':d.executed?
+    '<label>Completed booking reference<input placeholder="Booking UUID"></label>'+button('link','Link completed booking'):
+    (d.status==='prepared'?button('approve','Approve internal decision'):button('execute','Record manual execution'))+button('cancel','Cancel decision'))+'</article>').join('');
+   body.onclick=e=>{
+    const b=e.target.closest('[data-record]');if(!b||busy||!active())return;
+    const row=b.closest('article'),d=decisions[row.dataset.index],op=b.dataset.record;
+    if(op==='approve'){
+     busy=true;b.disabled=true;
+     ownerRpc('owner_approve_business_action',{p_id:d.id}).then(()=>{busy=false;return request();}).catch(()=>{busy=false;b.disabled=false;notice.textContent='Approval failed. Check permission and consent.';});
+     return;
+    }
+    const booking=row.querySelector('input')?.value.trim();
+    if(op==='link'&&!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(booking||'')){notice.textContent='Enter a valid booking reference.';return;}
+    if(confirm(op==='execute'?'Confirm you already performed this action manually with permission. No message will be sent.':op==='cancel'?'Cancel this decision?':'Confirm this related booking. Each completion can be counted once.'))request({op,id:d.id,booking});
+   };
+   return;
+  }
+  const rows=items.filter(i=>i.kind===kind);
+  const inputs=[...document.querySelectorAll('.pilot-tool input')];
+  const unitA=kind==='goals'?100:1,unitB=kind==='inventory'?1:100;
+  const siteName=r=>sites.find(s=>s.id===r.location)?.label||'Current salon';
+  const describe=r=>kind==='locations'?'Planning location':kind==='inventory'?r.amount+' on hand · target '+r.target+' · order '+Math.max(0,r.target-r.amount):
+   kind==='goals'?'Target '+money(r.amount/100)+' · average '+money(r.target/100):r.amount+' appointments · '+money(r.amount*r.target/100);
+  body.innerHTML='<p>'+(kind==='locations'?'Locations group stock and scenarios within this business. Calendars and access remain salon-wide.':'Set the values above, then save a named record. Goals use salon-wide bookings.')+'</p>'+
+   '<label>Record name<input id="recordName" maxlength="80" autocomplete="off"></label>'+
+   (['inventory','simulator'].includes(kind)?'<label>Location<select id="recordSite"><option value="">Current salon</option>'+sites.map(s=>'<option value="'+escLive(s.id)+'">'+escLive(s.label)+'</option>').join('')+'</select></label>':'')+
+   button('save','Save record')+button('new','New record')+
+   rows.map((r,i)=>'<article data-index="'+i+'"><h3>'+escLive(r.label)+'</h3><p>'+escLive(describe(r))+(kind==='locations'?'':' · '+escLive(siteName(r)))+'</p>'+button('edit','Edit')+button('archive','Archive')+'</article>').join('');
+  let editing=null;
+  const name=body.querySelector('#recordName'),site=body.querySelector('#recordSite');
+  body.onclick=e=>{
+   const b=e.target.closest('[data-record]');if(!b||busy||!active())return;
+   const op=b.dataset.record,row=rows[b.closest('article')?.dataset.index];
+   if(op==='edit'||op==='new'){
+    editing=row||null;name.value=row?.label||'';if(site)site.value=row?.location||'';
+    if(row&&inputs.length){inputs[0].value=row.amount/unitA;inputs[1].value=row.target/unitB;inputs[0].dispatchEvent(new Event('input',{bubbles:true}));}
+    name.focus();notice.textContent=row?'Editing saved record.':'Creating a new record.';return;
+   }
+   if(op==='archive'){if(confirm('Archive this record? Move linked records first.'))request({op,id:row.id,version:row.version});return;}
+   if(!name.value.trim()||inputs.some(i=>!i.validity.valid)||(['goals','simulator'].includes(kind)&&!Number(inputs[1].value))){notice.textContent='Enter a name and valid amounts. Service price must be positive.';return;}
+   request({op:'save',kind,label:name.value.trim(),location:site?.value||null,id:editing?.id,version:editing?.version,
+    amount:Math.round(Number(inputs[0]?.value||0)*unitA),target:Math.round(Number(inputs[1]?.value||0)*unitB)});
+  };
+ }
+ await request();
+}
 function liveWorkspace(id){
  const d=ownerDashboardData,zone=d.business.timezone||'Europe/Vienna';
  const head='<p class="demo-chip" role="status">LIVE WORKSPACE · Database records only · No payments or customer messages sent</p>';
- if(['goals','simulator','inventory'].includes(id))return head+planningPanel(id,d);
+ if(['goals','simulator','inventory'].includes(id))return head+planningPanel(id,d)+savedPanel();
  if(id==='live')return head+liveOwnerPanel()+'<button class="secondary" data-go="calendar">Full calendar</button><button class="secondary" id="deliveryStatus">Check delivery status</button>';
- if(id==='locations')return head+'<section class="panel"><h2>'+escLive(d.business.name)+'</h2><p>Current salon · '+escLive(zone)+' · '+escLive(d.business.currency||'EUR')+'</p><button class="secondary" data-go="settings">Manage salon settings</button></section>'+liveIndustryPanel();
- if(id==='impact')return head+livePerformancePanel()+'<p>Recorded outcomes only. No revenue is attributed to automated actions.</p>';
+ if(id==='locations')return head+savedPanel()+'<section class="panel"><h2>'+escLive(d.business.name)+'</h2><p>Current salon · '+escLive(zone)+' · '+escLive(d.business.currency||'EUR')+'</p><button class="secondary" data-go="settings">Manage salon settings</button></section>'+liveIndustryPanel();
+ if(id==='impact')return head+savedPanel()+livePerformancePanel()+'<p>Recorded outcomes only. No revenue is attributed to automated actions.</p>';
  if(['decisions','grow','autopilot','memory'].includes(id)){
   const copy={decisions:'Review prepared and approved decisions.',grow:'Review overdue visits and potential waitlist matches. Check consent before any outreach.',autopilot:'Manual review only. Approval records a decision without sending messages.',memory:'Open a customer record to review or edit service notes and return intervals.'};
-  return head+'<section class="panel"><h2>'+escLive(titles[id][0])+'</h2><p>'+copy[id]+'</p>'+(id==='memory'?'':'<button class="secondary" id="intelligenceReview">Review queue and saved decisions</button>')+'<button class="secondary" data-go="customers">Customer records</button></section>';
+  return head+(id==='memory'?'':savedPanel())+'<section class="panel"><h2>'+escLive(titles[id][0])+'</h2><p>'+copy[id]+'</p>'+(id==='memory'?'':'<button class="secondary" id="intelligenceReview">Review queue and saved decisions</button>')+'<button class="secondary" data-go="customers">Customer records</button></section>';
  }
  if(id==='home'||id==='money')return head+(id==='home'?liveIndustryPanel():'')+liveMetricsPanel()+liveOwnerPanel()+livePerformancePanel()+'<p>Completed appointment value is not proof of payment collection. Reports cover the records returned by the backend.</p>';
  if(id==='calendar'){
@@ -2283,6 +2366,7 @@ function liveWorkspace(id){
  return head+'<section class="panel"><h2>'+escLive(titles[id]?.[0]||'Workspace')+'</h2><p>This capability is not connected to live data. Use the demo workspace to explore simulated examples.</p></section>';
 }
 function bindLiveWorkspace(){
+ bindSavedPanel();
  bindPlanningPanel();
  $$('#sideNav [data-module]').forEach(b=>b.classList.toggle('active',b.dataset.module===state.module));
  const delivery=$("#deliveryStatus");if(delivery)delivery.onclick=async()=>{openDrawer("<h2>Notification delivery</h2><p id=\"deliveryStatusResult\" role=\"status\">Loading…</p>");const output=$("#deliveryStatusResult"),revision=drawerRevision;try{const r=await ownerRpc("owner_communication_status");if(revision!==drawerRevision)return;output.textContent=(r.delivery_enabled?"Provider enabled. Verify actual delivery in provider logs.":"Delivery disabled. No verified provider is enabled.")+" Pending: "+Number(r.pending)+". Failed: "+Number(r.failed)+". Processing: "+Number(r.processing)+". "+r.monitoring_note;}catch{if(revision!==drawerRevision)return;const out=$("#deliveryStatusResult");if(out)out.textContent="Delivery status could not be loaded. No message was sent.";}};

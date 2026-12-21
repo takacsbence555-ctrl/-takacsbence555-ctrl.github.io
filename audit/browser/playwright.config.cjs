@@ -4,4 +4,4 @@ module.exports=defineConfig({testDir:'.',testMatch:'journeys.spec.cjs',workers:1
 reporter:[['list'],['json',{outputFile:'results.json'}],['html',{open:'never'}]],
 use:{baseURL:'http://127.0.0.1:4173',trace:'off',video:'off',screenshot:'only-on-failure'},
 projects:[{name:'desktop',use:{...devices['Desktop Chrome']}},{name:'mobile',use:{...devices['iPhone 13'],browserName:'webkit'}}],
-webServer:{command:'python3 serve.py',url:'http://127.0.0.1:4173',reuseExistingServer:false}});
+webServer:[{command:'python3 serve.py',url:'http://127.0.0.1:4173',reuseExistingServer:false},{command:'python3 serve-pilot.py',url:'http://127.0.0.1:4174',reuseExistingServer:false}]});

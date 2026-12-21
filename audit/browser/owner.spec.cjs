@@ -93,3 +93,27 @@ test('workspace load and stale-write isolation',async({page},info)=>{
  }));
  console.log('Isolated 40 reads at concurrency 10, p95 ms',times.sort((a,b)=>a-b)[37]);
 });
+
+test('persistent locations stock targets and scenarios survive refresh',async({page},info)=>{
+ await onboard(page,info,'barber','plans');
+ for(const kind of ['locations','inventory','goals','simulator']){
+  await module(page,kind,info);
+  await page.locator('#recordName').fill('Sample '+kind);
+  if(kind!=='locations'){
+   await page.locator('.pilot-tool input').first().fill('3');
+   await page.locator('.pilot-tool input').last().fill('8');
+   if(kind!=='goals')await page.locator('#recordSite').selectOption({label:'Sample locations'});
+  }
+  await press(page,'[data-record=save]',info);
+  await expect(page.locator('.saved-plans article')).toContainText('Sample '+kind);
+ }
+ await page.reload();await expect(page.locator('#ownerAppShell')).toBeVisible();
+ await module(page,'inventory',info);
+ await expect(page.locator('.saved-plans article')).toContainText('order 5');
+ await press(page,'[data-record=edit]',info);
+ await page.locator('.pilot-tool input').first().fill('7');
+ await press(page,'[data-record=save]',info);
+ await expect(page.locator('.saved-plans article')).toContainText('order 1');
+ page.once('dialog',d=>d.accept());await press(page,'[data-record=archive]',info);
+ await expect(page.locator('.saved-plans article')).toHaveCount(0);
+});

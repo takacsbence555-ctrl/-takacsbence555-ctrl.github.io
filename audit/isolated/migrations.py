@@ -19,7 +19,7 @@ before=fingerprint()
 assert sql("select to_regprocedure('public.owner_set_staff_week_hours(uuid,jsonb)') is null and to_regclass('kavelyq_private.notification_delivery_events') is null;").stdout.strip()==b't'
 preflight=(ROOT/'audit/release-preflight.sql').read_text()
 r=sql('begin;\n'+'\n'.join(parts)+"""
-do $ begin
+do $$ begin
  if has_function_privilege('anon','public.owner_workspace(jsonb)','execute') or has_table_privilege('authenticated','public.business_action_drafts','update') then raise exception 'unsafe privileges';end if;
  begin
   insert into auth.users(id,email) values(gen_random_uuid(),'unknown@example.invalid');
@@ -32,7 +32,7 @@ do $ begin
   insert into auth.users(id,email) values(gen_random_uuid(),'invited@example.invalid');
   raise exception 'replay accepted';
  exception when insufficient_privilege then if sqlerrm<>'INVITATION_REQUIRED' then raise;end if;end;
-end $;
+end $$;
 """+preflight+'\nrollback;')
 report=json.loads(next(line for line in r.stdout.decode().splitlines() if line.startswith('{')))
 for key in ['weekly_migration_present','notification_migration_present','anonymous_owner_rpc_denied']:assert report[key] is True,key

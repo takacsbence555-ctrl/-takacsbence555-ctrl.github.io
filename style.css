@@ -4187,3 +4187,9 @@ button {
 
 #booking #bookStep4 .section-title small{color:#c7c3ba!important;opacity:1}
 #moduleContent .pilot-tool input{max-width:100%;display:block;padding:.7rem;margin:.5rem 0 1rem;border:1px solid #888;border-radius:.5rem}
+
+.saved-plans{min-width:0;overflow-wrap:anywhere}
+.saved-plans article{border-top:1px solid #ccc;padding:12px 0}
+.saved-plans input,.saved-plans select{display:block;width:100%;max-width:28rem;padding:12px;border:1px solid #777;border-radius:10px;margin:6px 0 12px}
+.saved-plans button{margin:4px;white-space:normal}
+.saved-plans[aria-busy=true] .saved-body{pointer-events:none;opacity:.7}

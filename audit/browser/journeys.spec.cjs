@@ -35,3 +35,16 @@ test('landing actions work without inline scripts',async({page},info)=>{
  await expect(page.locator('.live-pill')).toContainText('Demo');
  await expect(page.locator('#sideNav [data-module="operator"]')).toHaveClass(/active/);
 });
+
+test('standalone distribution enforces invitation UI, headers and private file boundary',async({page,request},info)=>{
+ const base='http://127.0.0.1:4174';
+ const res=await page.goto(base+'/?view=hq');
+ expect(res.headers()['cache-control']).toBe('no-store');
+ expect(res.headers()['content-security-policy']).toContain("script-src 'self'");
+ await expect(page.locator('#ownerTrialBtn')).toHaveCount(0);
+ await expect(page.locator('#ownerLoginBtn')).toBeVisible();
+ for(const path of ['/audit/isolated/schema.sql','/server/notifications.cjs','/.env'])expect((await request.get(base+path)).status()).toBe(404);
+ await page.goto(base+'/?view=booking&salon=demo-beauty');
+ await expect(page.locator('.service-list button').first()).toBeEnabled();
+ await choose(page,info);await expect(page.locator('#bookStep4')).toBeVisible();
+});
