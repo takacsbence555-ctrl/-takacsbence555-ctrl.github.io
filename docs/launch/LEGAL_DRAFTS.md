@@ -1,10 +1,10 @@
-# KAVELYQ launch documents — DRAFT, NOT IN FORCE
+# NELAVUDARI launch documents — DRAFT, NOT IN FORCE
 
 Prepared 30 October 2026. These review copies are not approved, not linked as live website policies and do not constitute a legal compliance certification. Do not publish until every bracketed field and the decisions below are resolved. No company identity, registration, address, tax status or jurisdiction has been invented.
 
 ## Decisions required before any real-customer pilot
 
-- Identify the contracting operator: [legal name / sole trader or entity], [service address], [contact email], [country], [registration/tax details where required]. The KAVELYQ brand alone does not identify the legal service provider.
+- Identify the contracting operator: [legal name / sole trader or entity], [service address], [contact email], [country], [registration/tax details where required]. The NELAVUDARI brand alone does not identify the legal service provider.
 - Approve the privacy contact and support channel. Do not invite data-subject requests into an unmonitored placeholder inbox.
 - Confirm the salon is the controller for appointment/customer records, and sign the processing terms below. Operator account/security processing may have a separate controller role.
 - Confirm each provider agreement/DPA, locations, subprocessors and transfer safeguards. Supabase project metadata identifies Frankfurt; this does not prove all provider logs, email or support processing stays in the EEA.
@@ -13,9 +13,9 @@ Prepared 30 October 2026. These review copies are not approved, not linked as li
 
 ## Draft Privacy Notice
 
-Effective date: [only after approval]. Controller for KAVELYQ account and security information: [operator identity and address]. Contact: [privacy contact].
+Effective date: [only after approval]. Controller for NELAVUDARI account and security information: [operator identity and address]. Contact: [privacy contact].
 
-For appointment records, the salon shown on the booking page normally decides why customer data is collected and is the controller. KAVELYQ processes those records under that salon's instructions. Contact that salon first about an appointment, its cancellation policy or its customer-record retention. KAVELYQ assists the salon with requests concerning records it processes.
+For appointment records, the salon shown on the booking page normally decides why customer data is collected and is the controller. NELAVUDARI processes those records under that salon's instructions. Contact that salon first about an appointment, its cancellation policy or its customer-record retention. NELAVUDARI assists the salon with requests concerning records it processes.
 
 We process account email and business membership, business/staff/service configuration, customer name and supplied contact details, appointments and their status, customer notes, consent choices, waitlist requests, internal business recommendations, and limited audit/security metadata. Booking management links are private bearer credentials. Do not share them publicly. Do not put health information, identity documents, card details or other sensitive information into free-text notes during the pilot.
 
@@ -45,7 +45,7 @@ The pilot permits one named salon business to evaluate booking, Calendar, CRM, s
 
 The salon must provide accurate services, opening hours, timezone, currency and cancellation information, only import authorised data, restrict account access and maintain a fallback appointment record. The salon remains responsible for the actual service, customer contracts and lawfulness of its instructions and communications. Neither party may use the pilot to send unauthorised marketing or collect prohibited/sensitive data.
 
-The initial pilot is limited to [up to three businesses], [named staff], [agreed booking volume] and a documented support channel. Automated customer notifications remain disabled unless explicitly approved and verified. The salon may use its existing lawful communication channel to confirm appointments; KAVELYQ will not send messages on its behalf without approval. Customer-facing booking must be limited to the agreed pilot audience. A shared link is not a technical invitation gate; restrict public signup separately if contractual invitation-only access is required.
+The initial pilot is limited to [up to three businesses], [named staff], [agreed booking volume] and a documented support channel. Automated customer notifications remain disabled unless explicitly approved and verified. The salon may use its existing lawful communication channel to confirm appointments; NELAVUDARI will not send messages on its behalf without approval. Customer-facing booking must be limited to the agreed pilot audience. A shared link is not a technical invitation gate; restrict public signup separately if contractual invitation-only access is required.
 
 The salon grants only the processing permissions documented in the DPA. Each party protects confidential information. Customer records remain under the salon's control; software and brand rights remain with their respective owners. The operator may suspend access to contain a security incident or misuse, with notice where practicable. The salon can stop the pilot at any time through [support channel]. At closure, choose export or deletion; confirm completion and any documented retained copies. Data access after trial expiry and closure must be tested rather than assumed.
 
@@ -55,7 +55,7 @@ Support target proposal: acknowledge blocking issues during agreed staffed hours
 
 The public launch requires a named legal provider, support and privacy contacts, published approved contract/privacy documents, verified operations and a tested billing integration. Proposed Essential £19/month and Intelligence £39/month are validation prices, not an activated offer. State whether tax is included, invoice currency, available countries, renewal interval, trial duration and the exact features/limits in the final agreement.
 
-No card, charge or automatic paid conversion occurs during the proposed free pilot. Future subscriptions require explicit checkout consent. Explain cancellation before renewal, access after cancellation, exports, refund/dispute policy and data deletion. No KAVELYQ booking commission is proposed; distinguish any payment processor or messaging charges before activation. Usage limits and overage charges must be disclosed before a user incurs costs. Rules-based recommendations must not be sold as a connected generative AI service or guaranteed revenue improvement.
+No card, charge or automatic paid conversion occurs during the proposed free pilot. Future subscriptions require explicit checkout consent. Explain cancellation before renewal, access after cancellation, exports, refund/dispute policy and data deletion. No NELAVUDARI booking commission is proposed; distinguish any payment processor or messaging charges before activation. Usage limits and overage charges must be disclosed before a user incurs costs. Rules-based recommendations must not be sold as a connected generative AI service or guaranteed revenue improvement.
 
 Do not publish a checkout, auto-renewal promise, guaranteed uptime, unlimited usage or payment-processing representation before the corresponding functionality, cost limits, tax and legal obligations are tested and approved.
 

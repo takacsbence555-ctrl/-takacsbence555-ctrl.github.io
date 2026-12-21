@@ -15,7 +15,7 @@ function renderNotification(job,{from,appOrigin}){
  const title={booking_confirmation:'Booking confirmed',booking_reminder:'Appointment reminder',booking_cancelled:'Booking cancelled'}[job.template];
  const lines=[title,String(p.business_name||'Your business'),String(p.service_name||'Appointment')+' · '+time];
  let manage='';if(job.template!=='booking_cancelled'){if(!/^[0-9a-f-]{36}$/i.test(p.manage_token||''))throw new DeliveryError('INVALID_MANAGEMENT_TOKEN');manage=appOrigin+'/?manage='+encodeURIComponent(p.manage_token);lines.push('Manage your appointment: '+manage);}
- return {from,to:[job.destination],subject:title+' · '+String(p.business_name||'KAVELYQ').replace(/[\r\n]/g,' ').slice(0,120),text:lines.join('\n'),html:'<!doctype html><html lang="en"><head><title>'+escape(title)+'</title></head><body><h1>'+escape(title)+'</h1><p>'+escape(lines[1])+'</p><p>'+escape(lines[2])+'</p>'+(manage?'<p><a href="'+escape(manage)+'">Manage your appointment</a></p>':'')+'</body></html>'};
+ return {from,to:[job.destination],subject:title+' · '+String(p.business_name||'NELAVUDARI').replace(/[\r\n]/g,' ').slice(0,120),text:lines.join('\n'),html:'<!doctype html><html lang="en"><head><title>'+escape(title)+'</title></head><body><h1>'+escape(title)+'</h1><p>'+escape(lines[1])+'</p><p>'+escape(lines[2])+'</p>'+(manage?'<p><a href="'+escape(manage)+'">Manage your appointment</a></p>':'')+'</body></html>'};
 }
 function createResendProvider({apiKey,fetchImpl=fetch,timeoutMs=10000}){
  if(!apiKey)throw new DeliveryError('PROVIDER_NOT_CONFIGURED');
