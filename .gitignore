@@ -17,3 +17,5 @@ audit/browser/playwright-report/
 audit/browser/test-results/
 audit/isolated/recovery-result.json
 __pycache__/
+
+/pilot-dist/

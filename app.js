@@ -1,3 +1,9 @@
+const withdrawalToken=new URLSearchParams(location.search).get('withdraw_waitlist');
+if(withdrawalToken){
+ const clean=new URL(location.href);
+ clean.searchParams.delete('withdraw_waitlist');
+ history.replaceState(null,'',clean.pathname+clean.search+clean.hash);
+}
 window.__pendingModule = new URLSearchParams(location.search).get("module") || window.__pendingModule || "home";
 const $ = (s, r = document) => r.querySelector(s),
   $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1143,7 +1149,7 @@ document.addEventListener("click", (e) => {
   const target = e.target instanceof Element ? e.target : e.target?.parentElement;
   if (!target) return;
   const go = target.closest("[data-go]");
-  if (go) { e.preventDefault(); return renderModule(go.dataset.go); }
+  if (go) { e.preventDefault(); if(go.closest('#drawer'))closeDrawer(); return renderModule(go.dataset.go); }
 
   const action = target?.closest("[data-action]");
   if(action?.dataset.action==="guest-auth-info"){e.preventDefault();openDrawer('<h2>Apple / Google</h2><p>Apple- und Google-Anmeldung sind noch nicht eingerichtet. Buche ohne Konto mit Name und Email oder Telefon. / Apple and Google sign-in are not connected yet. Book without an account using your name and email or phone.</p><button class="secondary" data-action="close-drawer">OK</button>');return;}
@@ -2217,9 +2223,49 @@ document.addEventListener("keydown",e=>{const d=$("#drawer");if(!d||d.classList.
 // Real owner views never fall back to simulated business metrics or actions.
 let liveCalendarCache={key:null,rows:null,error:null},liveCalendarSequence=0;
 let liveCalendarView='day',liveCalendarDate=null,liveCalendarStaff='';
+function planningPanel(id,d){
+ const metrics=KavelyqProduct.insights(d.bookings||[],ownerCrm||[]);
+ const service=(d.services||[]).find(s=>Number(s.price_cents)>0);
+ const value=metrics.bookedCents/100;
+ const label=service?escLive(service.name):'Enter a service price';
+ const price=service?Number(service.price_cents)/100:0;
+ const fields={
+  goals:['Target for upcoming bookings','Target value','Average additional service price',0,price],
+  simulator:['Booking scenario','Additional appointments','Price per appointment',1,price],
+  inventory:['Stock replenishment','Units on hand','Target units',0,0]
+ }[id];
+ const field=(title,n,index)=>'<label>'+title+'<input required type="number" min="0" max="10000000" step="'+(id==='inventory'||(id==='simulator'&&!index)?1:0.01)+'" value="'+n+'"></label>';
+ return '<section class="panel pilot-tool"><h2>'+fields[0]+'</h2><p>Temporary calculation only. Leaving this page clears the inputs.</p>'+
+ (id==='inventory'?'<p>Calculate one item at a time. No purchase will be placed.</p>':'<p>Known upcoming value: '+escLive(money(value))+'. Missing prices: '+Number(metrics.missingPrices)+'. Starting price: '+label+'. Assumes attendance, before costs.</p>')+
+ field(fields[1],fields[3],0)+field(fields[2],fields[4],1)+'<output aria-live="polite"></output></section>';
+}
+function bindPlanningPanel(){
+ const panel=$('.pilot-tool');if(!panel)return;
+ const [a,b]=Array.from(panel.querySelectorAll('input'));
+ const id=state.module;
+ const value=KavelyqProduct.insights(ownerDashboardData.bookings||[],ownerCrm||[]).bookedCents;
+ const update=()=>{
+  const x=a.valueAsNumber,y=b.valueAsNumber;
+  const amount=Math.round(x*100),price=Math.round(y*100);
+  panel.querySelector('output').textContent=(!a.validity.valid||!b.validity.valid)?'Enter valid non-negative values.':
+   id==='inventory'?'Units to replenish: '+Math.max(0,y-x):
+   !price?'Enter a positive service price.':
+   id==='goals'?'Additional appointments needed: '+Math.ceil(Math.max(0,amount-value)/price):
+   'Additional value: '+money(x*price/100)+' · Scenario total: '+money((value+x*price)/100);
+ };
+ panel.oninput=update;update();
+}
 function liveWorkspace(id){
  const d=ownerDashboardData,zone=d.business.timezone||'Europe/Vienna';
  const head='<p class="demo-chip" role="status">LIVE WORKSPACE · Database records only · No payments or customer messages sent</p>';
+ if(['goals','simulator','inventory'].includes(id))return head+planningPanel(id,d);
+ if(id==='live')return head+liveOwnerPanel()+'<button class="secondary" data-go="calendar">Full calendar</button><button class="secondary" id="deliveryStatus">Check delivery status</button>';
+ if(id==='locations')return head+'<section class="panel"><h2>'+escLive(d.business.name)+'</h2><p>Current salon · '+escLive(zone)+' · '+escLive(d.business.currency||'EUR')+'</p><button class="secondary" data-go="settings">Manage salon settings</button></section>'+liveIndustryPanel();
+ if(id==='impact')return head+livePerformancePanel()+'<p>Recorded outcomes only. No revenue is attributed to automated actions.</p>';
+ if(['decisions','grow','autopilot','memory'].includes(id)){
+  const copy={decisions:'Review prepared and approved decisions.',grow:'Review overdue visits and potential waitlist matches. Check consent before any outreach.',autopilot:'Manual review only. Approval records a decision without sending messages.',memory:'Open a customer record to review or edit service notes and return intervals.'};
+  return head+'<section class="panel"><h2>'+escLive(titles[id][0])+'</h2><p>'+copy[id]+'</p>'+(id==='memory'?'':'<button class="secondary" id="intelligenceReview">Review queue and saved decisions</button>')+'<button class="secondary" data-go="customers">Customer records</button></section>';
+ }
  if(id==='home'||id==='money')return head+(id==='home'?liveIndustryPanel():'')+liveMetricsPanel()+liveOwnerPanel()+livePerformancePanel()+'<p>Completed appointment value is not proof of payment collection. Reports cover the records returned by the backend.</p>';
  if(id==='calendar'){
   liveCalendarDate=liveCalendarDate||KavelyqProduct.dateInZone(new Date(),zone);
@@ -2236,7 +2282,9 @@ function liveWorkspace(id){
  return head+'<section class="panel"><h2>'+escLive(titles[id]?.[0]||'Workspace')+'</h2><p>This capability is not connected to live data. Use the demo workspace to explore simulated examples.</p></section>';
 }
 function bindLiveWorkspace(){
- const delivery=$("#deliveryStatus");if(delivery)delivery.onclick=async()=>{openDrawer("<h2>Notification delivery</h2><p id=\"deliveryStatusResult\" role=\"status\">Loading…</p>");try{const r=await ownerRpc("owner_communication_status");$("#deliveryStatusResult").textContent=(r.delivery_enabled?"Provider enabled. Verify actual delivery in provider logs.":"Delivery disabled. No verified provider is enabled.")+" Pending: "+Number(r.pending)+". Failed: "+Number(r.failed)+". Processing: "+Number(r.processing)+". "+r.monitoring_note;}catch{const out=$("#deliveryStatusResult");if(out)out.textContent="Delivery status could not be loaded. No message was sent.";}};
+ bindPlanningPanel();
+ $('#sideNav [data-module]').forEach(b=>b.classList.toggle('active',b.dataset.module===state.module));
+ const delivery=$("#deliveryStatus");if(delivery)delivery.onclick=async()=>{openDrawer("<h2>Notification delivery</h2><p id=\"deliveryStatusResult\" role=\"status\">Loading…</p>");const output=$("#deliveryStatusResult"),revision=drawerRevision;try{const r=await ownerRpc("owner_communication_status");if(revision!==drawerRevision)return;output.textContent=(r.delivery_enabled?"Provider enabled. Verify actual delivery in provider logs.":"Delivery disabled. No verified provider is enabled.")+" Pending: "+Number(r.pending)+". Failed: "+Number(r.failed)+". Processing: "+Number(r.processing)+". "+r.monitoring_note;}catch{if(revision!==drawerRevision)return;const out=$("#deliveryStatusResult");if(out)out.textContent="Delivery status could not be loaded. No message was sent.";}};
  const intelligence=$("#intelligenceReview");if(intelligence)intelligence.onclick=openIntelligenceReview;
  $$('[data-calendar-view]').forEach(b=>b.onclick=()=>{liveCalendarView=b.dataset.calendarView;renderModule('calendar')});
  const date=$('#liveCalendarDate');if(date)date.onchange=()=>{if(date.value){liveCalendarDate=date.value;renderModule('calendar')}};
@@ -2276,7 +2324,7 @@ async function refreshOwnerSession(){
 
 let livePerformanceCache={key:null,data:null,error:false};
 function livePerformancePanel(){const zone=ownerDashboardData.business.timezone||'Europe/Vienna',date=KavelyqProduct.dateInZone(new Date(),zone),r=KavelyqProduct.range(date,'month'),key=ownerDashboardData.business.id+'|'+r.start;
- if(livePerformanceCache.key!==key){livePerformanceCache={key,data:null,error:false};queueMicrotask(async()=>{try{const data=await ownerRpc('owner_performance_report',{p_start:r.start,p_end:r.end});if(!data||!Array.isArray(data.staff)||!Array.isArray(data.services))throw new Error('Invalid report');if(livePerformanceCache.key===key)livePerformanceCache={key,data,error:false};}catch{if(livePerformanceCache.key===key)livePerformanceCache={key,data:null,error:true};}if(['home','money','staff'].includes(state.module)&&livePerformanceCache.key===key)renderModule(state.module);});}
+ if(livePerformanceCache.key!==key){livePerformanceCache={key,data:null,error:false};queueMicrotask(async()=>{try{const data=await ownerRpc('owner_performance_report',{p_start:r.start,p_end:r.end});if(!data||!Array.isArray(data.staff)||!Array.isArray(data.services))throw new Error('Invalid report');if(livePerformanceCache.key===key)livePerformanceCache={key,data,error:false};}catch{if(livePerformanceCache.key===key)livePerformanceCache={key,data:null,error:true};}if(['home','money','staff','impact'].includes(state.module)&&livePerformanceCache.key===key)renderModule(state.module);});}
  const data=livePerformanceCache.data;if(!data)return '<section class="panel"><h2>Staff and service performance</h2><p role="status">'+(livePerformanceCache.error?'Report could not be loaded.':'Loading recorded performance…')+'</p></section>';
  const table=(items,staff)=>'<table><thead><tr><th>Name</th><th>Bookings</th><th>Completed</th><th>Completed value</th>'+(staff?'<th>Cancelled</th><th>No-shows</th>':'')+'</tr></thead><tbody>'+items.map(x=>'<tr><td>'+escLive(x.name)+'</td><td>'+x.total+'</td><td>'+x.completed+'</td><td>'+escLive(new Intl.NumberFormat('en-GB',{style:'currency',currency:ownerDashboardData.business.currency||'EUR'}).format(x.completed_value_cents/100))+'</td>'+(staff?'<td>'+x.cancelled+'</td><td>'+x.no_shows+'</td>':'')+'</tr>').join('')+'</tbody></table>';
  return '<section class="panel" tabindex="0" role="region" aria-label="Performance report"><h2>Performance · '+escLive(r.start.slice(0,7))+'</h2><p>Recorded completed service value; payment collection is not connected.</p><h3>Staff</h3>'+(data.staff.length?table(data.staff,true):'<p>No appointment records this month.</p>')+'<h3>Services</h3>'+(data.services.length?table(data.services,false):'<p>No service records this month.</p>')+'<p>Returning customers in this period: '+data.repeat_customers+' of '+data.visiting_customers+'. A returning customer has two or more completed visits within the selected month.</p></section>';
@@ -2303,7 +2351,7 @@ async function openIntelligenceReview(){
  $$('[data-approve-draft]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await ownerRpc('owner_approve_business_action',{p_id:b.dataset.approveDraft});if(current())await openIntelligenceReview();}catch{if(!current())return;$('#decisionResult').textContent='Approval was not saved. The request or consent may have changed.';b.disabled=false;}});
  }catch{if(!current())return;const out=$('#intelligenceResult');if(out)out.textContent='Intelligence data could not be loaded. No action was taken.';}
 }
-(async()=>{const token=new URLSearchParams(location.search).get('withdraw_waitlist');if(!token)return;openDrawer('<h2>Withdraw waitlist request</h2><p>This removes contact permission for this request.</p><button id="withdrawWaitlist" class="primary">Withdraw request</button><p id="withdrawResult" role="status"></p>');$('#withdrawWaitlist').onclick=async()=>{const b=$('#withdrawWaitlist');b.disabled=true;try{const changed=await supabaseRpc('withdraw_public_waitlist',{p_token:token});$('#withdrawResult').textContent=changed?'Request withdrawn. Contact permission removed.':'Request is already withdrawn or the link is invalid.';}catch{$('#withdrawResult').textContent='Could not withdraw. Please retry.';b.disabled=false;}};})();
+(async()=>{const token=withdrawalToken;if(!token)return;openDrawer('<h2>Withdraw waitlist request</h2><p>This removes contact permission for this request.</p><button id="withdrawWaitlist" class="primary">Withdraw request</button><p id="withdrawResult" role="status"></p>');$('#withdrawWaitlist').onclick=async()=>{const b=$('#withdrawWaitlist'),out=$('#withdrawResult');b.disabled=true;try{const changed=await supabaseRpc('withdraw_public_waitlist',{p_token:token});out.textContent=changed?'Request withdrawn. Contact permission removed.':'Request is already withdrawn or the link is invalid.';}catch{out.textContent='Could not withdraw. Please retry.';b.disabled=false;}};})();
 
 function syncGuestBookingSummary(server){
  const b=state.guestBooking;if(!b)return;

@@ -87,5 +87,28 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
  await test('sign out during held identity verification cannot restore onboarding or tokens',async()=>{const x=setup();await settle();x.w.__auditOwner();let release;x.w.fetch=async(u)=>u.endsWith('/user')?new Promise(r=>release=()=>r({ok:true,status:200,text:async()=>'{"id":"11111111-1111-4111-8111-111111111111"}'})):{ok:true,status:204,text:async()=>''};const pending=x.w.resumeOwnerSignIn();assert(!x.q('#ownerAuthCancel').classList.contains('hidden'));x.q('#ownerAuthCancel').click();release();await pending;assert(!x.q('#setupCreate'));assert(x.q('#ownerAuthCancel').classList.contains('hidden'));assert.equal(x.w.sessionStorage.getItem('kavelyq-owner-token'),null);x.dom.window.close()});
  await test('Owner callbacks discard guest-management and navigation query parameters',async()=>{const x=setup('https://kavelyq.test/?view=booking&manage=11111111-1111-4111-8111-111111111111&next=https://example.invalid#access_token=fixture&refresh_token=fixture');await settle();assert.equal(new URL(x.w.location.href).searchParams.has('manage'),false);assert.equal(new URL(x.w.location.href).searchParams.has('next'),false);assert(!x.q('#hq').classList.contains('hidden'));assert(x.q('#setupCreate'));x.dom.window.close()});
  await test('configured business legal links are visible without activating drafts or unsafe URL schemes',async()=>{const x=setup();await settle();assert(x.q('#bookingLegalLinks').hidden);x.w.renderBookingLegalLinks({privacy_url:'https://example.invalid/privacy',terms_url:'https://example.invalid/terms'});const links=x.qa('#bookingLegalLinks a');assert.equal(links.length,2);assert.equal(links[0].textContent,'Privacy policy');assert.equal(links[0].rel,'noopener noreferrer');assert.equal(links[0].target,'_blank');for(const value of ['javascript:alert(1)','data:text/html,test','http://example.invalid','https://user:password@example.invalid','/docs/launch/LEGAL_DRAFTS.md']){x.w.renderBookingLegalLinks({privacy_url:value});assert.equal(x.qa('#bookingLegalLinks a').length,0);assert(x.q('#bookingLegalLinks').hidden);}x.dom.window.close();});
+ await test('all live pages have active navigation and recorded or local tools',async()=>{
+  const x=setup();await settle();x.w.__auditOwner();
+  const tabs=x.qa('#sideNav [data-module]');assert.equal(tabs.length,18);
+  for(const tab of tabs){
+   x.w.renderModule(tab.dataset.module);
+   assert(tab.classList.contains('active'),tab.dataset.module);
+   const body=x.q('#moduleContent').textContent;
+   assert(body.includes('LIVE WORKSPACE')&&!body.includes('not connected to live data'),tab.dataset.module);
+  }
+  for(const [id,a,b,expected] of [['inventory',3,10,'replenish: 7'],['goals',100,30,'needed: 4'],['simulator',3,30,'90']]){
+   x.w.renderModule(id);const inputs=x.qa('.pilot-tool input');
+   inputs[0].value=a;inputs[1].value=b;inputs[1].dispatchEvent(new x.w.Event('input',{bubbles:true}));
+   assert(x.q('.pilot-tool output').textContent.includes(expected));
+  }
+  x.dom.window.close();
+ });
+ await test('delayed intelligence cannot overwrite another drawer',async()=>{
+  const x=setup();await settle();x.w.__auditOwner();
+  let resolve;const held=new Promise(r=>resolve=r);x.w.fetch=()=>held;
+  const pending=x.w.openIntelligenceReview();x.w.closeDrawer();x.w.openDrawer('<h2>Other</h2>');
+  resolve({ok:true,status:200,text:async()=>JSON.stringify({forecast:{},overdue_customers:[]})});
+  await pending;assert.equal(x.q('#drawerContent').textContent,'Other');x.dom.window.close();
+ });
  t.dom.window.close();console.log(`${passed} tests passed`);
 })().catch(e=>{console.error(e);process.exit(1)});

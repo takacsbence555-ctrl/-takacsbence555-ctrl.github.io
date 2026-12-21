@@ -4184,3 +4184,6 @@ button {
 #booking .deposit-card small{color:#555149}
 #bookingLegalLinks a{color:#f4f1e9;text-decoration:underline;text-underline-offset:.18em}
 #bookingLegalLinks a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+
+#booking #bookStep4 .section-title small{color:#c7c3ba!important;opacity:1}
+#moduleContent .pilot-tool input{max-width:100%;display:block;padding:.7rem;margin:.5rem 0 1rem;border:1px solid #888;border-radius:.5rem}

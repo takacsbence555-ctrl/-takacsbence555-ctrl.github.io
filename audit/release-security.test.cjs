@@ -24,6 +24,3 @@ for(const name of ['notification-worker','resend-webhook']){const route=fs.readF
 const headers=Object.fromEntries(vercel.headers.flatMap(x=>x.headers).map(x=>[x.key.toLowerCase(),x.value]));assert.equal(headers['referrer-policy'],'no-referrer');assert(headers['content-security-policy'].includes("script-src 'self';"));assert(headers['content-security-policy'].includes("frame-ancestors 'none'"));
 for(const folder of ['audit','audit/browser']){const pkg=JSON.parse(fs.readFileSync(path.join(root,folder,'package.json')));assert(fs.existsSync(path.join(root,folder,'package-lock.json')));for(const v of Object.values(pkg.devDependencies||{}))assert(/^\d+\.\d+\.\d+$/.test(v),'Unpinned dependency');}
 console.log('PASS credential-pattern guards, '+scanned+' source files, disabled release deployment/scheduler, CSP, private-link headers and pinned dependency manifests');
-
-// Resolve the registry checksum for the new audit pin on the CI runner.
-console.log(require('node:child_process').execFileSync('npm',['view','ws@8.23.0','dist.integrity'],{encoding:'utf8'}));
