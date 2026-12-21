@@ -1340,7 +1340,7 @@ function completePlan() {
   bind();
 }
 function act(a, e) {
-  if (a === "start-pilot") { $("#salesEntry")?.classList.add("hidden");setView("hq");showOwnerGate("Enter your email to request a free-trial link.");return;}
+  if (a === "start-pilot") { $("#salesEntry")?.classList.add("hidden");setView("hq");showOwnerGate("Enter your invited email to request a sign-in link.");return;}
   if (a === "unused-pilot-preview") return openDrawer('<span class="drawer-kicker">NELAVUDARI PRO · FREE TRIAL</span><h2>14 days free. No card required.</h2><p class="muted">Use the complete NELAVUDARI Pro experience before deciding.</p><div class="drawer-section"><div class="detail-grid"><div><small>FREE TRIAL</small><b>14 days</b></div><div><small>AFTER TRIAL</small><b>Proposed £19 / £39 · billing disabled</b></div><div><small>SETUP FEE</small><b>€0</b></div><div><small>BOOKING COMMISSION</small><b>€0</b></div></div></div><p class="muted">Cancel anytime. The demo does not charge money; live billing is enabled only after payment setup is connected.</p><button class="primary" data-action="close-drawer">CONTINUE</button>');
   if (a === "new-appointment") return act("manual-booking", e);
   if (a === "demo-directions") return toast("Demo location", "Directions are simulated · no real address is exposed");
@@ -1747,6 +1747,7 @@ function showOwnerGate(message=""){
  $("#ownerAppShell")?.classList.add("hidden");$("#ownerAuthGate")?.classList.remove("hidden");const s=$("#ownerAuthStatus");if(s)s.textContent=message;$("#ownerAuthCancel")?.classList.toggle("hidden",!ownerAccessToken);
 }
 async function startOwnerTrial(){
+ if(document.documentElement.hasAttribute('data-invite-only'))return sendOwnerMagicLink();
  const email=$("#ownerEmail")?.value?.trim();
  if(!email||!/^\S+@\S+\.\S+$/.test(email))return showOwnerGate("Enter a valid email first, then start the free trial.");
  const btn=$("#ownerTrialBtn");if(btn)btn.disabled=true;
@@ -2283,7 +2284,7 @@ function liveWorkspace(id){
 }
 function bindLiveWorkspace(){
  bindPlanningPanel();
- $('#sideNav [data-module]').forEach(b=>b.classList.toggle('active',b.dataset.module===state.module));
+ $$('#sideNav [data-module]').forEach(b=>b.classList.toggle('active',b.dataset.module===state.module));
  const delivery=$("#deliveryStatus");if(delivery)delivery.onclick=async()=>{openDrawer("<h2>Notification delivery</h2><p id=\"deliveryStatusResult\" role=\"status\">Loading…</p>");const output=$("#deliveryStatusResult"),revision=drawerRevision;try{const r=await ownerRpc("owner_communication_status");if(revision!==drawerRevision)return;output.textContent=(r.delivery_enabled?"Provider enabled. Verify actual delivery in provider logs.":"Delivery disabled. No verified provider is enabled.")+" Pending: "+Number(r.pending)+". Failed: "+Number(r.failed)+". Processing: "+Number(r.processing)+". "+r.monitoring_note;}catch{if(revision!==drawerRevision)return;const out=$("#deliveryStatusResult");if(out)out.textContent="Delivery status could not be loaded. No message was sent.";}};
  const intelligence=$("#intelligenceReview");if(intelligence)intelligence.onclick=openIntelligenceReview;
  $$('[data-calendar-view]').forEach(b=>b.onclick=()=>{liveCalendarView=b.dataset.calendarView;renderModule('calendar')});

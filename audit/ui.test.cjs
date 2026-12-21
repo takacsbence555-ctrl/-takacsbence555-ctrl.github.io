@@ -110,5 +110,12 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   resolve({ok:true,status:200,text:async()=>JSON.stringify({forecast:{},overdue_customers:[]})});
   await pending;assert.equal(x.q('#drawerContent').textContent,'Other');x.dom.window.close();
  });
+ await test('invite-only trial fallback never requests account creation',async()=>{
+  const x=setup('https://kavelyq.test/?view=hq');await settle();
+  x.w.document.documentElement.setAttribute('data-invite-only','');
+  x.q('#ownerEmail').value='example@example.invalid';
+  let body;x.w.fetch=async(u,o)=>{body=JSON.parse(o.body);return {ok:true}};
+  await x.w.startOwnerTrial();assert.equal(body.create_user,false);x.dom.window.close();
+ });
  t.dom.window.close();console.log(`${passed} tests passed`);
 })().catch(e=>{console.error(e);process.exit(1)});
