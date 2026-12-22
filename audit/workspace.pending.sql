@@ -21,6 +21,7 @@ create table kavelyq_private.action_results(
 alter table kavelyq_private.action_results enable row level security;
 revoke all on kavelyq_private.plans,kavelyq_private.action_results from public,anon,authenticated;
 -- The existing invoker RPC needs insert permission. Move the privilege to its validated function.
+alter function public.owner_prepare_business_action(text,uuid) set search_path='';
 alter function public.owner_prepare_business_action(text,uuid) security definer;
 revoke all on function public.owner_prepare_business_action(text,uuid) from public,anon;
 grant execute on function public.owner_prepare_business_action(text,uuid) to authenticated;
@@ -41,7 +42,9 @@ begin
   return jsonb_build_object('business',bid,'items',coalesce((select jsonb_agg(jsonb_build_object(
    'id',i.id,'kind',i.kind,'label',i.label,'amount',i.amount,'target',i.target,'location',i.location_id,'version',i.version)
    order by i.label,i.id) from kavelyq_private.plans i where business_id=bid and not archived),'[]'::jsonb),
-   'decisions',coalesce((select jsonb_agg(jsonb_build_object('id',d.id,'kind',d.kind,'status',d.status,'executed',r.executed_at,
+   'decisions',coalesce((select jsonb_agg(jsonb_build_object('id',d.id,'kind',d.kind,'subject',case when d.status='cancelled' then null
+    when d.kind='waitlist' then (select display_name from public.waitlist_requests where business_id=bid and id=d.subject_id and contact_permission)
+    else (select display_name from public.customers where business_id=bid and id=d.subject_id and deleted_at is null) end,'status',d.status,'executed',r.executed_at,
    'linked',r.linked_at,'value',case when b.status='completed' then b.booked_price_cents end) order by d.created_at desc)
    from public.business_action_drafts d left join kavelyq_private.action_results r on r.draft_id=d.id and r.business_id=bid
    left join public.bookings b on b.id=r.booking_id and b.business_id=bid where d.business_id=bid),'[]'::jsonb));
@@ -58,7 +61,8 @@ begin
    if k is distinct from item.kind then raise exception 'INVALID_KIND';end if;
   elsif op='archive' then raise exception 'INVALID_RECORD';
   end if;
-  if loc is not null and (k='locations' or not exists(select from kavelyq_private.plans where id=loc and business_id=bid and kind='locations' and not archived)) then raise exception 'INVALID_LOCATION'; end if;
+  if k='simulator' and (p->>'amount')::numeric*(p->>'target')::numeric>9007199254740991 then raise exception 'INVALID_AMOUNT';end if;
+  if loc is not null and (k not in ('inventory','simulator') or not exists(select from kavelyq_private.plans where id=loc and business_id=bid and kind='locations' and not archived)) then raise exception 'INVALID_LOCATION'; end if;
   if k in ('goals','simulator') and (p->>'target')::bigint=0 then raise exception 'PRICE_REQUIRED';end if;
   if rid is null then
    insert into kavelyq_private.plans(business_id,kind,label,amount,target,location_id,changed_by)
@@ -90,7 +94,7 @@ begin
    if booking.id is null then raise exception 'INELIGIBLE_BOOKING';end if;
    if a.kind='waitlist' then
     select * into w from public.waitlist_requests where id=a.subject_id and business_id=bid;
-    if w.id is null or w.service_id<>booking.service_id or not exists(select from public.customers c where c.business_id=bid and c.id=booking.customer_id and c.deleted_at is null and
+    if w.id is null or w.service_id<>booking.service_id or (w.staff_id is not null and w.staff_id<>booking.staff_id) or (booking.starts_at at time zone (select timezone from public.businesses where id=bid))::date not between w.date_from and w.date_to or not exists(select from public.customers c where c.business_id=bid and c.id=booking.customer_id and c.deleted_at is null and
      (lower(nullif(c.email,''))=lower(w.email) or nullif(c.phone,'')=w.phone)) then raise exception 'UNRELATED_BOOKING';end if;
    elsif booking.customer_id is distinct from a.subject_id then raise exception 'UNRELATED_BOOKING';end if;
    update kavelyq_private.action_results set booking_id=booking.id,linked_at=now(),linked_by=auth.uid() where draft_id=rid;

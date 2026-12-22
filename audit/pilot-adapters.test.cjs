@@ -37,3 +37,10 @@ test('triage emits codes only',()=>{
  assert.equal(triage(ok).severity,'OK');assert.equal(triage({...ok,bookingErrors:1}).severity,'P1');
  assert.deepEqual(triage({...ok,tenantAlert:true,token:'private'}),{severity:'P0',issues:['verify-isolation']});
 });
+
+test('monitor rejects sensitive fields and stale samples',()=>{
+ const {check}=require('./pilot-monitor.cjs');
+ assert.throws(()=>check({email:'private'}));
+ assert.equal(check({sampleTime:1},900002).severity,'P1');
+ assert.equal(check({sampleTime:5,uptimeOK:true,tenantAlert:false,bookingErrors:0,restoreVerified:true,oldestPendingMinutes:0},6).severity,'OK');
+});

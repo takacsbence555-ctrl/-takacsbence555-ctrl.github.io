@@ -19,5 +19,8 @@ select jsonb_build_object(
  'booking_exclusion_present',exists(select 1 from pg_constraint where conrelid=to_regclass('public.bookings') and contype='x'),
  'weekly_migration_present',to_regprocedure('public.owner_set_staff_week_hours(uuid,jsonb)') is not null,
  'notification_migration_present',to_regclass('kavelyq_private.notification_delivery_events') is not null,
+ 'workspace_present',to_regprocedure('public.owner_workspace(jsonb)') is not null,
+ 'draft_writes_restricted',not has_table_privilege('authenticated','public.business_action_drafts','INSERT,UPDATE,DELETE'),
+ 'invitation_trigger',exists(select 1 from pg_trigger where tgrelid=to_regclass('auth.users') and tgname='nelavudari_invitation' and tgenabled in ('O','A')),
  'anonymous_owner_rpc_denied',case when to_regprocedure('public.owner_dashboard()') is null then false else not has_function_privilege('anon','public.owner_dashboard()','EXECUTE') end
 ) as release_preflight;

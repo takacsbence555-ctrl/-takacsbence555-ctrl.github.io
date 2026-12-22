@@ -56,10 +56,10 @@ test('demo control inventory and activation across all owner pages',async({page}
   const rows=[];
   const controls=()=>Array.from(document.querySelectorAll('#moduleContent button:not(:disabled)')).filter(b=>b.getClientRects().length);
   for(const tab of document.querySelectorAll('#sideNav [data-module]')){
-   const id=tab.dataset.module;window.renderModule(id);
+   const id=tab.dataset.module;setView('hq');showOwnerApp(true);window.renderModule(id);
    const count=controls().length;
    for(let i=0;i<count;i++){
-    window.renderModule(id);
+    setView('hq');showOwnerApp(true);window.renderModule(id);
     const b=controls()[i];
     if(!b)continue;
     const label=b.getAttribute('aria-label')||b.innerText.trim()||b.title;

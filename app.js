@@ -1,3 +1,4 @@
+let routeRestoring=true;
 const withdrawalToken=new URLSearchParams(location.search).get('withdraw_waitlist');
 if(withdrawalToken){
  const clean=new URL(location.href);
@@ -1877,9 +1878,9 @@ function openLiveSettings(){
 }
 function liveSubscriptionPanel(){
  if(ownerDemoMode||!ownerSubscription)return "";
- const x=ownerSubscription, days=Math.max(0,Number(x.trial_days_remaining||0)), trial=x.status==="trialing";
+ const x=ownerSubscription, days=Math.max(0,Number(x.days_left??x.trial_days_remaining??0)), trial=x.status==="trialing";
  const label=trial?(days+" DAYS LEFT"):(String(x.status||"").toUpperCase());
- return '<section class="pilot-ready"><small>NELAVUDARI PRO · SUBSCRIPTION</small><h3>'+label+'</h3><p>'+(trial?'Your full 14-day trial is active. No card is required during the trial.':'Subscription status: '+x.status)+
+ return '<section class="pilot-ready"><small>NELAVUDARI PRO · SUBSCRIPTION</small><h3>'+escLive(label)+'</h3><p>'+(trial?'Your full 14-day trial is active. No card is required during the trial.':'Subscription status: '+escLive(x.status))+
  '</p><div class="detail-grid"><div><small>PLAN</small><b>NELAVUDARI Pro</b></div><div><small>PRICE</small><b>Proposed £19 / £39 · billing disabled</b></div><div><small>BOOKING COMMISSION</small><b>€0</b></div><div><small>SETUP</small><b>€0</b></div></div>'+
  (trial&&days===0?'<p><b>Trial ended.</b> Connect billing to continue live owner operations.</p>':'')+'</section>';
 }
@@ -2100,7 +2101,7 @@ renderModule(window.__pendingModule || "home");
 applyGuestLanguage(state.guestLang);
 bookRefresh();
 
-let routeRestoring=false;
+routeRestoring=false;
 function saveRoute(){
  if(routeRestoring)return;
  const u=new URL(location.href),view=$('.view:not(.hidden)')?.id||'hq';
@@ -2292,7 +2293,7 @@ async function bindSavedPanel(){
   if(['decisions','impact','grow','autopilot'].includes(kind)){
    const measured=decisions.filter(d=>d.value!=null);
    body.innerHTML='<p>'+decisions.filter(d=>d.executed).length+' manually executed · '+measured.length+' linked completions · '+escLive(money(measured.reduce((sum,d)=>sum+Number(d.value),0)/100))+' recorded service value. This does not establish incremental revenue or payment.</p>'+
-    decisions.map((d,i)=>'<article data-index="'+i+'"><h3>'+escLive(d.kind)+' · '+escLive(d.id.slice(0,8))+'</h3><p>'+escLive(d.status)+(d.executed?' · executed '+escLive(new Date(d.executed).toLocaleString()):'')+'</p>'+
+    decisions.map((d,i)=>'<article data-index="'+i+'"><h3>'+escLive(d.kind)+' · '+escLive(d.subject||'Unavailable')+' · '+escLive(d.id.slice(0,8))+'</h3><p>'+escLive(d.status)+(d.executed?' · executed '+escLive(new Date(d.executed).toLocaleString()):'')+'</p>'+
     (kind==='impact'||d.status==='cancelled'?'':d.linked?'<p>Outcome recorded</p>':d.executed?
     '<label>Completed booking reference<input placeholder="Booking UUID"></label>'+button('link','Link completed booking'):
     (d.status==='prepared'?button('approve','Approve internal decision'):button('execute','Record manual execution'))+button('cancel','Cancel decision'))+'</article>').join('');
@@ -2314,8 +2315,9 @@ async function bindSavedPanel(){
   const inputs=[...document.querySelectorAll('.pilot-tool input')];
   const unitA=kind==='goals'?100:1,unitB=kind==='inventory'?1:100;
   const siteName=r=>sites.find(s=>s.id===r.location)?.label||'Current salon';
+  const known=KavelyqProduct.insights(ownerDashboardData.bookings||[],ownerCrm||[]).bookedCents;
   const describe=r=>kind==='locations'?'Planning location':kind==='inventory'?r.amount+' on hand · target '+r.target+' · order '+Math.max(0,r.target-r.amount):
-   kind==='goals'?'Target '+money(r.amount/100)+' · average '+money(r.target/100):r.amount+' appointments · '+money(r.amount*r.target/100);
+   kind==='goals'?'Target '+money(r.amount/100)+' · remaining '+money(Math.max(0,r.amount-known)/100)+' · appointments needed '+Math.ceil(Math.max(0,r.amount-known)/r.target):r.amount+' appointments · '+money(r.amount*r.target/100);
   body.innerHTML='<p>'+(kind==='locations'?'Locations group stock and scenarios within this business. Calendars and access remain salon-wide.':'Set the values above, then save a named record. Goals use salon-wide bookings.')+'</p>'+
    '<label>Record name<input id="recordName" maxlength="80" autocomplete="off"></label>'+
    (['inventory','simulator'].includes(kind)?'<label>Location<select id="recordSite"><option value="">Current salon</option>'+sites.map(s=>'<option value="'+escLive(s.id)+'">'+escLive(s.label)+'</option>').join('')+'</select></label>':'')+
@@ -2350,7 +2352,7 @@ function liveWorkspace(id){
   const copy={decisions:'Review prepared and approved decisions.',grow:'Review overdue visits and potential waitlist matches. Check consent before any outreach.',autopilot:'Manual review only. Approval records a decision without sending messages.',memory:'Open a customer record to review or edit service notes and return intervals.'};
   return head+(id==='memory'?'':savedPanel())+'<section class="panel"><h2>'+escLive(titles[id][0])+'</h2><p>'+copy[id]+'</p>'+(id==='memory'?'':'<button class="secondary" id="intelligenceReview">Review queue and saved decisions</button>')+'<button class="secondary" data-go="customers">Customer records</button></section>';
  }
- if(id==='home'||id==='money')return head+(id==='home'?liveIndustryPanel():'')+liveMetricsPanel()+liveOwnerPanel()+livePerformancePanel()+'<p>Completed appointment value is not proof of payment collection. Reports cover the records returned by the backend.</p>';
+ if(id==='home'||id==='money')return head+liveSubscriptionPanel()+(id==='home'?liveIndustryPanel():'')+liveMetricsPanel()+liveOwnerPanel()+livePerformancePanel()+'<p>Completed appointment value is not proof of payment collection. Reports cover the records returned by the backend.</p>';
  if(id==='calendar'){
   liveCalendarDate=liveCalendarDate||KavelyqProduct.dateInZone(new Date(),zone);
   const key=calendarRequestKey();if(liveCalendarCache.key!==key){liveCalendarCache={key,rows:null,error:null};queueMicrotask(loadLiveCalendar);}
@@ -2428,9 +2430,10 @@ async function openIntelligenceReview(){
  const r=await ownerRpc('owner_intelligence_snapshot');
  if(!current())return;
  const f=r.forecast;
- const matches=(r.waitlist||[]).slice().sort((a,b)=>b.cancelled_slot_matches-a.cancelled_slot_matches);
+ const matches=(r.waitlist||[]).filter(w=>w.contact_permission===true).sort((a,b)=>b.cancelled_slot_matches-a.cancelled_slot_matches);
  const permitted=(r.overdue_customers||[]).filter(c=>c.consent).length;
- const summary=matches.filter(w=>w.cancelled_slot_matches>0).length+' waitlist requests with potential openings · '+permitted+' overdue customers with marketing permission';
+ const priority=matches.some(w=>w.cancelled_slot_matches>0)?'First, check availability for the strongest waitlist match.':permitted?'Review overdue visits with current marketing consent.':'Review upcoming capacity. No permission-based outreach is suggested.';
+ const summary=priority+' '+matches.filter(w=>w.cancelled_slot_matches>0).length+' waitlist requests with potential openings · '+permitted+' overdue customers with marketing permission';
  $('#drawerContent').innerHTML='<h2>Rules-based business intelligence</h2><p>'+escLive(summary)+'</p><p>'+escLive(f.method)+'</p><p>Monthly estimate: '+escLive(money(Number(f.estimate_cents)/100))+' · '+escLive(f.confidence)+' · '+Number(f.completed_samples)+' completed samples.</p><p>Expected uplift and delivery costs are unknown. Unwanted contact is a risk. Review consent before approving. Delivery remains disabled; approval only saves an internal decision.</p><h3>Overdue customers</h3>'+(r.overdue_customers||[]).map(c=>'<p>'+escLive(c.name)+' · '+(c.consent?'<button data-prepare-kind="rebooking" data-subject="'+escLive(c.id)+'">Prepare rebooking review</button>':'Marketing permission absent')+'</p>').join('')+'<h3>Waitlist</h3>'+matches.map(w=>'<p>'+escLive(w.name)+' · '+escLive(w.service)+' · '+Number(w.cancelled_slot_matches)+' cancelled appointment candidates (availability must be checked) <button data-prepare-kind="waitlist" data-subject="'+escLive(w.id)+'">Prepare review</button></p>').join('')+'<h3>Saved decisions</h3>'+(r.drafts||[]).map(d=>'<p>'+escLive(d.kind)+' · '+escLive(d.status)+(d.status==='prepared'?' <button data-approve-draft="'+escLive(d.id)+'">Approve internal decision</button>':'')+'</p>').join('')+'<p id="decisionResult" role="status"></p>';
  $$('[data-prepare-kind]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await ownerRpc('owner_prepare_business_action',{p_kind:b.dataset.prepareKind,p_subject_id:b.dataset.subject});if(current())await openIntelligenceReview();}catch{if(!current())return;$('#decisionResult').textContent='Decision could not be prepared. Check permission and current consent.';b.disabled=false;}});
  $$('[data-approve-draft]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await ownerRpc('owner_approve_business_action',{p_id:b.dataset.approveDraft});if(current())await openIntelligenceReview();}catch{if(!current())return;$('#decisionResult').textContent='Approval was not saved. The request or consent may have changed.';b.disabled=false;}});

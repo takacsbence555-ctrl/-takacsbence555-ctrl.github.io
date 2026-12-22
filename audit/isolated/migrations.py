@@ -35,7 +35,7 @@ do $$ begin
 end $$;
 """+preflight+'\nrollback;')
 report=json.loads(next(line for line in r.stdout.decode().splitlines() if line.startswith('{')))
-for key in ['weekly_migration_present','notification_migration_present','anonymous_owner_rpc_denied']:assert report[key] is True,key
+for key in ['workspace_present','draft_writes_restricted','invitation_trigger','weekly_migration_present','notification_migration_present','anonymous_owner_rpc_denied']:assert report[key] is True,key
 assert fingerprint()==before,'Dry-run rollback changed base schema'
 # A drifted legacy guard must reject the migration rather than silently applying an ineffective patch.
 drift="""do $$ declare definition text;begin

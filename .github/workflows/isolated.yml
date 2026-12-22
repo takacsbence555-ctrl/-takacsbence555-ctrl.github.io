@@ -37,6 +37,8 @@ jobs:
       - name: Run desktop and mobile signed-owner journeys
         run: |
           docker run --rm --ipc=host --network=host -v "$PWD:/work" -w /work/audit/browser mcr.microsoft.com/playwright:v1.64.1-noble bash -c 'npm ci --ignore-scripts --omit=optional && npx playwright test --config owner.config.cjs'
+      - name: Test server-side invitations against local Auth and Mailpit
+        run: python3 audit/isolated/invitation.py
       - name: Business-local hours and DST database regression
         if: ${{ !cancelled() && steps.infrastructure.outcome == 'success' }}
         run: docker compose -f audit/isolated/compose.yml exec -T db psql -U postgres -v ON_ERROR_STOP=1 < audit/isolated/timezone.test.sql

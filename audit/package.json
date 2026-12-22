@@ -7,6 +7,6 @@
     "test:http": "python3 http.test.py"
   },
   "devDependencies": {
-    "jsdom": "26.1.0"
+    "jsdom": "31.3.0"
   }
 }

@@ -127,3 +127,19 @@ test('persistent locations stock targets and scenarios survive refresh',async({p
  page.once('dialog',d=>d.accept());await press(page,'[data-record=archive]',info);
  await expect(page.locator('.saved-plans article')).toHaveCount(0);
 });
+
+test('standalone pilot existing account sign-in and tenant match',async({page},info)=>{
+ const f=await onboard(page,info,'barber','standalone');
+ await page.goto('http://127.0.0.1:4174/?view=hq');
+ await expect(page.locator('#ownerTrialBtn')).toHaveCount(0);
+ await page.locator('#ownerEmail').fill(f.email);
+ await press(page,'#ownerLoginBtn',info);
+ await expect(page.locator('#ownerAuthStatus')).toContainText('Secure sign-in link sent');
+ await page.goto(await mailLink(page,f.email));
+ await expect(page.locator('#ownerAppShell')).toBeVisible();
+ expect(new URL(page.url()).port).toBe('4174');
+ expect(new URL(page.url()).hash).toBe('');
+ expect((await rpc(page,'owner_dashboard')).business.id).toBe(f.d.business.id);
+ await module(page,'inventory',info);
+ await expect(page.locator('#recordName')).toBeVisible();
+});
