@@ -117,5 +117,14 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   let body;x.w.fetch=async(u,o)=>{body=JSON.parse(o.body);return {ok:true}};
   await x.w.startOwnerTrial();assert.equal(body.create_user,false);x.dom.window.close();
  });
+ await test('late customer history cannot replace a newly selected customer',async()=>{
+  const x=setup();await settle();x.w.__auditOwner();
+  let resolve;const held=new Promise(r=>resolve=r);x.w.fetch=()=>held;
+  x.w.openDrawer('<section id="customerHistory">First</section>');
+  const pending=x.w.loadCustomerHistory('first');
+  x.w.openDrawer('<section id="customerHistory">Second</section>');
+  resolve({ok:true,status:200,text:async()=>JSON.stringify({bookings:[]})});
+  await pending;assert.equal(x.q('#customerHistory').textContent,'Second');x.dom.window.close();
+ });
  t.dom.window.close();console.log(`${passed} tests passed`);
 })().catch(e=>{console.error(e);process.exit(1)});

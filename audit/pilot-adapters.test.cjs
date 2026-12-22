@@ -30,6 +30,7 @@ test('subscription projections handle duplicates, stale events, failed renewal a
  assert.equal(await apply({}),'recorded');assert.equal(await apply({}),'duplicate');
  assert.equal(await apply({id:'2',revision:1}),'stale');
  for(const [kind,revision] of [['failed',3],['cancelled',4],['refunded',5]])await apply({kind,revision,id:String(revision)});
+ await assert.rejects(apply({id:'6',revision:6,kind:'paid'}),/terminal subscription/);
  assert.deepEqual(ctx.rows.map(r=>r.status),['active','past_due','cancelled','refunded']);
 });
 test('triage emits codes only',()=>{
@@ -41,6 +42,7 @@ test('triage emits codes only',()=>{
 test('monitor rejects sensitive fields and stale samples',()=>{
  const {check}=require('./pilot-monitor.cjs');
  assert.throws(()=>check({email:'private'}));
+ assert.equal(check({sampleTime:1,tenantAlert:true},900002).severity,'P0');
  assert.equal(check({sampleTime:1},900002).severity,'P1');
  assert.equal(check({sampleTime:5,uptimeOK:true,tenantAlert:false,bookingErrors:0,restoreVerified:true,oldestPendingMinutes:0},6).severity,'OK');
 });

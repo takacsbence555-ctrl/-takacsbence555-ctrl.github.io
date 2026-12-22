@@ -20,9 +20,31 @@ create table kavelyq_private.action_results(
 );
 alter table kavelyq_private.action_results enable row level security;
 revoke all on kavelyq_private.plans,kavelyq_private.action_results from public,anon,authenticated;
--- The existing invoker RPC needs insert permission. Move the privilege to its validated function.
-alter function public.owner_prepare_business_action(text,uuid) set search_path='';
-alter function public.owner_prepare_business_action(text,uuid) security definer;
+-- Retain prior outcomes. Only one unfinished decision per subject and kind.
+alter table public.business_action_drafts add column closed_at timestamptz;
+alter table public.business_action_drafts drop constraint business_action_drafts_business_id_kind_subject_id_key;
+create unique index open_decision on public.business_action_drafts(business_id,kind,subject_id)
+ where closed_at is null and status<>'cancelled';
+create or replace function public.owner_prepare_business_action(p_kind text,p_subject_id uuid)
+ returns jsonb language plpgsql security definer set search_path='' as $$
+declare bid uuid:=kavelyq_private.require_business_owner(); row_data public.business_action_drafts;
+begin
+ if auth.uid() is null or (select count(*) from public.business_members where user_id=auth.uid() and role in ('owner','manager'))<>1 then
+  raise exception 'AMBIGUOUS_WORKSPACE' using errcode='42501';
+ end if;
+ if p_kind in ('reactivation','rebooking') then
+  perform 1 from public.customers where id=p_subject_id and business_id=bid and marketing_consent and deleted_at is null for share;
+  if not found then raise exception 'CONSENT_REQUIRED';end if;
+ elsif p_kind='waitlist' then
+  perform 1 from public.waitlist_requests where id=p_subject_id and business_id=bid and status='waiting' and contact_permission and date_to>=current_date for share;
+  if not found then raise exception 'REQUEST_UNAVAILABLE';end if;
+ else raise exception 'INVALID_ACTION';end if;
+ insert into public.business_action_drafts(business_id,kind,subject_id,created_by)
+ values(bid,p_kind,p_subject_id,auth.uid())
+ on conflict(business_id,kind,subject_id) where closed_at is null and status<>'cancelled'
+ do update set kind=excluded.kind returning * into row_data;
+ return to_jsonb(row_data);
+end $$;
 revoke all on function public.owner_prepare_business_action(text,uuid) from public,anon;
 grant execute on function public.owner_prepare_business_action(text,uuid) to authenticated;
 revoke insert,update,delete on public.business_action_drafts from public,anon,authenticated;
@@ -77,7 +99,7 @@ begin
   if a.id is null or a.status='cancelled' then raise exception 'UNAVAILABLE';end if;
   select * into result from kavelyq_private.action_results where draft_id=rid and business_id=bid;
   if op='cancel' and result.draft_id is null then
-   update public.business_action_drafts set status='cancelled' where id=rid;return 'true'::jsonb;
+   update public.business_action_drafts set status='cancelled',closed_at=now() where id=rid;return 'true'::jsonb;
   end if;
   if a.status<>'approved' or a.approved_by is null then raise exception 'APPROVAL_REQUIRED';end if;
   if op='execute' and result.draft_id is null then
@@ -97,6 +119,7 @@ begin
     if w.id is null or w.service_id<>booking.service_id or (w.staff_id is not null and w.staff_id<>booking.staff_id) or (booking.starts_at at time zone (select timezone from public.businesses where id=bid))::date not between w.date_from and w.date_to or not exists(select from public.customers c where c.business_id=bid and c.id=booking.customer_id and c.deleted_at is null and
      (lower(nullif(c.email,''))=lower(w.email) or nullif(c.phone,'')=w.phone)) then raise exception 'UNRELATED_BOOKING';end if;
    elsif booking.customer_id is distinct from a.subject_id then raise exception 'UNRELATED_BOOKING';end if;
+   update public.business_action_drafts set closed_at=now() where id=rid and business_id=bid;
    update kavelyq_private.action_results set booking_id=booking.id,linked_at=now(),linked_by=auth.uid() where draft_id=rid;
    return 'true'::jsonb;
   end if;

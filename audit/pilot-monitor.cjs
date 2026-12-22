@@ -4,6 +4,7 @@ const {triage}=require('../server/pilot-adapters.cjs');
 function check(input,now=Date.now()){
  const keys=['uptimeOK','tenantAlert','bookingErrors','restoreVerified','oldestPendingMinutes','sampleTime'];
  if(!input||Object.keys(input).some(k=>!keys.includes(k)))throw Error('Use aggregate fields only');
+ if(input.tenantAlert===true)return {severity:'P0',issues:['verify-isolation']};
  if(!Number.isFinite(input.sampleTime)||input.sampleTime>now||now-input.sampleTime>900000)return {severity:'P1',issues:['refresh-monitor-data']};
  return triage(input);
 }

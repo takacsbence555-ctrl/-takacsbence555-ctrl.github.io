@@ -1,11 +1,11 @@
-# NELAVUDARI | 21 December 2026 pilot candidate
+# NELAVUDARI | 22 December 2026 pilot candidate
 
 **Hold real salon data.** See PR #10 checks for the exact revision. Earlier pass counts below apply only to historical builds.
 
-- Supabase migration inventory ends at 20261015230049 (70). Atomic hours and notification adapter remain pending. No hosted writes authorised.
+- Supabase migration inventory ends at 20261015230049 (70). Atomic hours, notification adapter, workspace and invitation trigger remain pending. Hosted direct draft writes have not yet been restricted. No hosted writes authorised.
 - Security advisor reports 10 anonymous and 27 authenticated definer function grants, three RLS tables without policies and disabled leaked password protection. Verify intended RPC-only paths and tenant boundaries. Do not grant direct table access to silence a warning.
 - No Resend sending domain. No confirmed commercial Vercel plan. See [onboarding, support and hosting](PILOT_HANDOFF.md).
-- Isolated tests do not certify hosted backup recovery, physical Safari, external SMTP or provider delivery. No autonomous AI, payments or persistent stock ledger.
+- Isolated tests do not certify hosted backup recovery, physical Safari, external SMTP or provider delivery. AI suggestions and subscription projections are isolated adapters. Stock counts persist in the candidate. Live charging and autonomous execution remain off. See [release procedure](PILOT_RELEASE.md).
 - Require signed policies, invite-only access, valid commercial hosting, independent recovery, approved hosted changes and controlled acceptance before real bookings.
 
 ## Historical evidence

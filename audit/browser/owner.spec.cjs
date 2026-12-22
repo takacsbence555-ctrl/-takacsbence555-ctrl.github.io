@@ -27,23 +27,39 @@ const catalog=await(await page.request.post('http://127.0.0.1:3000/rpc/get_publi
 await press(page,'#deliveryStatus',info);await expect(page.locator('#deliveryStatusResult')).toContainText('Delivery disabled');await close(page);
 const tabs=await page.locator('#sideNav [data-module]').evaluateAll(nodes=>nodes.map(n=>n.dataset.module));
 expect(tabs).toHaveLength(18);
+const controlCounts={};
 for(const id of tabs){
  await module(page,id,info);
  await expect(page.locator('#sideNav .active[data-module]')).toHaveAttribute('data-module',id);
  await expect(page.locator('#moduleContent')).toContainText('LIVE WORKSPACE');
  await expect(page.locator('#moduleContent')).not.toContainText('not connected to live data');
+ await expect(page.locator('#moduleContent [aria-busy=true]')).toHaveCount(0);
+ const controls=await page.locator('#moduleContent button:visible:enabled').evaluateAll(nodes=>nodes.map(b=>({
+  label:(b.getAttribute('aria-label')||b.innerText||b.title).trim(),
+  wired:!!(b.onclick||b.matches('[data-action],[data-go]')||(b.matches('[data-record]')&&b.closest('.saved-body')?.onclick))
+ })));
+ controlCounts[id]=controls.length;
+ expect(controls.filter(c=>!c.wired||!c.label),id).toEqual([]);
 }
+console.log('Live control inventory',JSON.stringify(controlCounts));
 await module(page,'operator',info);await expect(page.locator('#moduleContent')).toContainText('rules-based foundation');await press(page,'#intelligenceReview',info);await expect(page.getByRole('heading',{name:'Rules-based business intelligence',exact:true})).toBeVisible();for(const [kind,subject] of [['waitlist',waitlist.id],['rebooking',c.id]]){await press(page,'[data-prepare-kind="'+kind+'"][data-subject="'+subject+'"]',info);await expect(page.locator('[data-approve-draft]')).toHaveCount(1);await press(page,'[data-approve-draft]',info);await expect.poll(async()=>(await rpc(page,'owner_intelligence_snapshot')).drafts.find(x=>x.subject_id===subject&&x.kind===kind)?.status).toBe('approved');}expect((await rpc(page,'owner_intelligence_snapshot')).delivery_enabled).toBe(false);expect((await rpc(page,'owner_communication_status')).delivery_enabled).toBe(false);await close(page);
 const workspace=p=>rpc(page,'owner_workspace',{p});
 const decision=(await workspace({})).decisions.find(row=>row.kind==='rebooking');
 expect(decision.status).toBe('approved');
+const bypass=await page.request.patch('http://127.0.0.1:3000/business_action_drafts?id=eq.'+decision.id,{headers:{Authorization:'Bearer '+await token(page)},data:{status:'cancelled'}});
+expect([403,405]).toContain(bypass.status());
+expect((await workspace({})).decisions.find(row=>row.id===decision.id).status).toBe('approved');
 const setConsent=async value=>expect((await page.request.patch('http://127.0.0.1:3000/customers?id=eq.'+c.id,{headers:{Authorization:'Bearer '+jwt('service_role')},data:{marketing_consent:value}})).status()).toBe(204);
 await setConsent(false);
 const noConsent=await page.request.post('http://127.0.0.1:3000/rpc/owner_workspace',{headers:{Authorization:'Bearer '+await token(page)},data:{p:{op:'execute',id:decision.id}}});
 expect(noConsent.status()).toBe(400);
 expect((await noConsent.json()).message).toContain('PERMISSION_REQUIRED');
 await setConsent(true);
-await workspace({op:'execute',id:decision.id});
+await module(page,'decisions',info);
+const actionRow=page.locator('.saved-plans article').filter({hasText:'rebooking'});
+await expect(actionRow).toContainText('QA Owner Visit');
+page.once('dialog',d=>d.accept());await press(page,actionRow.locator('[data-record=execute]'),info);
+await expect(actionRow.locator('[data-record=link]')).toBeVisible();
 expect((await workspace({})).decisions.find(row=>row.id===decision.id).executed).toBeTruthy();
 const replay=await page.request.post('http://127.0.0.1:3000/rpc/owner_workspace',{headers:{Authorization:'Bearer '+await token(page)},data:{p:{op:'execute',id:decision.id}}});
 expect(replay.status()).toBe(400);
@@ -52,8 +68,18 @@ expect(fixture.status()).toBe(201);
 const savedBooking=(await fixture.json())[0];
 expect(savedBooking.booked_price_cents).toBe(f.d.services[0].price_cents);
 expect(savedBooking.booked_price_cents).not.toBe(2750);
-await workspace({op:'link',id:decision.id,booking:savedBooking.id});
+await actionRow.locator('input').fill(savedBooking.id);
+page.once('dialog',d=>d.accept());await press(page,actionRow.locator('[data-record=link]'),info);
+await expect(actionRow).toContainText('Outcome recorded');
+await module(page,'impact',info);
+await expect(page.locator('.saved-plans')).toContainText('1 linked completions');
 expect((await workspace({})).decisions.find(row=>row.id===decision.id).value).toBe(savedBooking.booked_price_cents);
+const nextDraft=()=>rpc(page,'owner_prepare_business_action',{p_kind:'rebooking',p_subject_id:c.id});
+const followup=await nextDraft();
+expect(followup.id).not.toBe(decision.id);
+expect((await nextDraft()).id).toBe(followup.id);
+await workspace({op:'cancel',id:followup.id});
+expect((await workspace({})).decisions.find(row=>row.id===followup.id).status).toBe('cancelled');
 
 await page.reload();await expect(page.locator('#ownerAppShell')).toBeVisible();expect((await rpc(page,'owner_dashboard')).business.id).toBe(f.d.business.id);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 const {default:AxeBuilder}=require('@axe-core/playwright');const accessibility=[];for(const id of ['home','calendar','customers','staff','settings','operator']){await module(page,id,info);await page.waitForLoadState('networkidle');const scan=await new AxeBuilder({page}).include('#moduleContent').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();accessibility.push(...scan.violations.map(v=>({module:id,id:v.id,targets:v.nodes.map(n=>n.target)})));}expect(accessibility,'all Owner modules accessibility').toEqual([]);

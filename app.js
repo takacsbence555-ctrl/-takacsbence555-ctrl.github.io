@@ -1834,7 +1834,11 @@ function downloadJson(name,data){const a=document.createElement('a');a.href=URL.
 function openLiveCustomer(c){
  openDrawer('<span class="drawer-kicker">NELAVUDARI · CUSTOMER</span><h2>'+escLive(c.display_name)+'</h2><div class="detail-grid"><div><small>VISITS</small><b>'+(c.visit_count||0)+'</b></div><div><small>LTV</small><b>'+escLive(money((c.lifetime_value_cents||0)/100))+'</b></div><div><small>MARKETING</small><b>'+(c.marketing_consent?'Allowed':'Not allowed')+'</b></div><div><small>REBOOK CYCLE</small><b>'+(c.rebook_interval_days||28)+' days</b></div></div><section id="customerHistory"><h3>Appointment history</h3><p>Loading…</p></section><label>Cut / customer memory<textarea id="crmMemory">'+escLive(c.cut_memory||'')+'</textarea></label><label>Expected rebooking cycle (days)<input id="crmDays" type="number" min="1" max="365" value="'+(c.rebook_interval_days||28)+'"></label><button class="primary" data-action="crm-save-memory" data-customer-id="'+c.id+'">Save memory</button><div class="drawer-section"><h3>Privacy & consent</h3><label><input id="crmConsent" type="checkbox" '+(c.marketing_consent?'checked':'')+'> Customer has marketing consent</label><button class="secondary" data-action="crm-save-consent" data-customer-id="'+c.id+'">Save consent</button><button class="secondary" data-action="crm-export" data-customer-id="'+c.id+'">Export customer data</button><p class="muted">Anonymization permanently removes personal customer data from the CRM while preserving non-personal business records.</p><button class="danger" data-action="crm-anonymize-confirm" data-customer-id="'+c.id+'">Anonymize customer…</button></div>');
 }
-async function loadCustomerHistory(id){try{const data=await ownerRpc('owner_export_customer',{p_customer_id:id});const box=$('#customerHistory');if(!box)return;const rows=data?.bookings;if(!Array.isArray(rows))throw new Error('Unavailable');box.innerHTML='<h3>Appointment history</h3>'+(rows.length?rows.map(b=>'<p>'+escLive(formatDateTimeLocalInZone(b.starts_at,ownerDashboardData.business.timezone||'Europe/Vienna').replace('T',' · '))+' · '+escLive(b.status)+' · '+escLive((ownerDashboardData.services||[]).find(s=>s.id===b.service_id)?.name||b.service||'Historical service')+'</p>').join(''):'<p>No appointments.</p>');}catch{const box=$('#customerHistory');if(box)box.textContent='Appointment history could not be loaded.';}}
+async function loadCustomerHistory(id){
+ const box=$('#customerHistory'),epoch=ownerSessionEpoch,revision=drawerRevision;
+ const current=()=>box?.isConnected&&epoch===ownerSessionEpoch&&revision===drawerRevision;
+ if(!box)return;
+ try{const data=await ownerRpc('owner_export_customer',{p_customer_id:id});if(!current())return;const rows=data?.bookings;if(!Array.isArray(rows))throw new Error('Unavailable');box.innerHTML='<h3>Appointment history</h3>'+(rows.length?rows.map(b=>'<p>'+escLive(formatDateTimeLocalInZone(b.starts_at,ownerDashboardData.business.timezone||'Europe/Vienna').replace('T',' · '))+' · '+escLive(b.status)+' · '+escLive((ownerDashboardData.services||[]).find(s=>s.id===b.service_id)?.name||b.service||'Historical service')+'</p>').join(''):'<p>No appointments.</p>');}catch{if(current())box.textContent='Appointment history could not be loaded.';}}
 function bindLiveCrm(){
  $$("#moduleContent [data-crm-customer]").forEach(btn=>btn.onclick=()=>{const c=(ownerCrm||[]).find(x=>x.id===btn.dataset.crmCustomer);if(c){openLiveCustomer(c);loadCustomerHistory(c.id);}});
 }
@@ -1899,7 +1903,7 @@ function liveMetricsPanel(){
 }
 function liveOwnerPanel(){
  const d=ownerDashboardData;if(!d)return "";
- const rows=(d.bookings||[]).slice(0,8).map(b=>'<div class="guest-event" data-live-booking-id="'+b.id+'"><b>'+escLive(formatDateTimeLocalInZone(b.starts_at,d.business.timezone||'Europe/Vienna').replace('T',' · '))+'</b><span>'+escLive(b.customer)+' · '+escLive(b.service)+' · '+escLive(b.staff)+'</span><strong>'+b.status.toUpperCase()+'</strong></div>').join("");
+ const rows=(d.bookings||[]).slice(0,8).map(b=>'<button type="button" class="guest-event" data-live-booking-id="'+b.id+'"><b>'+escLive(formatDateTimeLocalInZone(b.starts_at,d.business.timezone||'Europe/Vienna').replace('T',' · '))+'</b><span>'+escLive(b.customer)+' · '+escLive(b.service)+' · '+escLive(b.staff)+'</span><strong>'+escLive(b.status.toUpperCase())+'</strong></button>').join("");
  return '<section class="synced-booking"><div><span>LIVE BUSINESS DATA · SUPABASE</span><h3>'+escLive(d.business.name)+'</h3><p>'+(d.counts?.bookings||0)+' bookings · '+(d.counts?.customers||0)+' customers · '+(d.counts?.staff||0)+' staff · '+(d.counts?.services||0)+' services</p></div><b>LIVE</b></section>'+(rows?'<section class="guest-audit-trail"><div class="panel-head"><h2>Live bookings</h2><span class="demo-chip">DATABASE</span></div>'+rows+'</section>':'');
 }
 parseAuthHash();
@@ -2350,7 +2354,7 @@ function liveWorkspace(id){
  if(id==='impact')return head+savedPanel()+livePerformancePanel()+'<p>Recorded outcomes only. No revenue is attributed to automated actions.</p>';
  if(['decisions','grow','autopilot','memory'].includes(id)){
   const copy={decisions:'Review prepared and approved decisions.',grow:'Review overdue visits and potential waitlist matches. Check consent before any outreach.',autopilot:'Manual review only. Approval records a decision without sending messages.',memory:'Open a customer record to review or edit service notes and return intervals.'};
-  return head+(id==='memory'?'':savedPanel())+'<section class="panel"><h2>'+escLive(titles[id][0])+'</h2><p>'+copy[id]+'</p>'+(id==='memory'?'':'<button class="secondary" id="intelligenceReview">Review queue and saved decisions</button>')+'<button class="secondary" data-go="customers">Customer records</button></section>';
+  return head+(id==='memory'?liveCrmPanel():savedPanel())+'<section class="panel"><h2>'+escLive(titles[id][0])+'</h2><p>'+copy[id]+'</p>'+(id==='memory'?'':'<button class="secondary" id="intelligenceReview">Review queue and saved decisions</button>')+'<button class="secondary" data-go="customers">Customer records</button></section>';
  }
  if(id==='home'||id==='money')return head+liveSubscriptionPanel()+(id==='home'?liveIndustryPanel():'')+liveMetricsPanel()+liveOwnerPanel()+livePerformancePanel()+'<p>Completed appointment value is not proof of payment collection. Reports cover the records returned by the backend.</p>';
  if(id==='calendar'){
@@ -2368,6 +2372,7 @@ function liveWorkspace(id){
  return head+'<section class="panel"><h2>'+escLive(titles[id]?.[0]||'Workspace')+'</h2><p>This capability is not connected to live data. Use the demo workspace to explore simulated examples.</p></section>';
 }
 function bindLiveWorkspace(){
+ if(state.module==='memory')bindLiveCrm();
  bindSavedPanel();
  bindPlanningPanel();
  $$('#sideNav [data-module]').forEach(b=>b.classList.toggle('active',b.dataset.module===state.module));

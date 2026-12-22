@@ -28,14 +28,14 @@ async function billingEvent(raw,signature,{adapter,store,business,customer}){
  if(!event||event.live!==false||event.customer!==customer||event.business!==business||
   typeof event.id!=='string'||!event.id||event.id.length>200||event.currency!=='EUR')throw Error('untrusted event');
  const states={paid:'active',failed:'past_due',cancelled:'cancelled',refunded:'refunded'};
- if(!Object.hasOwn(states,event.kind))throw Error('invalid event');
+ if(typeof event.kind!=='string'||!Object.hasOwn(states,event.kind))throw Error('invalid event');
  const revision=count(event.revision),amount=count(event.amountCents);
  if(event.kind==='paid'&&amount===0)throw Error('invalid amount');
  return store.transaction(business,async tx=>{
   if(await tx.seen(event.id))return 'duplicate';
   const previous=await tx.current();
   if(previous&&revision<=previous.revision)return 'stale';
-  if(previous?.status==='cancelled'&&event.kind!=='refunded')throw Error('terminal subscription');
+  if(previous?.status==='refunded'||(previous?.status==='cancelled'&&event.kind!=='refunded'))throw Error('terminal subscription');
   await tx.record({business,customer,id:event.id,revision,status:states[event.kind],amountCents:amount,currency:'EUR'});
   return 'recorded';
  });
