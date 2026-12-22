@@ -48,3 +48,27 @@ test('standalone distribution enforces invitation UI, headers and private file b
  await expect(page.locator('.service-list button').first()).toBeEnabled();
  await choose(page,info);await expect(page.locator('#bookStep4')).toBeVisible();
 });
+
+test('demo control inventory and activation across all owner pages',async({page},info)=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.dismiss());
+ await page.goto('/?view=hq');await press(page.locator('#ownerDemoBtn'),info);
+ const stats=await page.evaluate(()=>{
+  const rows=[];
+  const controls=()=>Array.from(document.querySelectorAll('#moduleContent button:not(:disabled)')).filter(b=>b.getClientRects().length);
+  for(const tab of document.querySelectorAll('#sideNav [data-module]')){
+   const id=tab.dataset.module;window.renderModule(id);
+   const count=controls().length;
+   for(let i=0;i<count;i++){
+    window.renderModule(id);
+    const b=controls()[i];
+    if(!b)continue;
+    const label=b.getAttribute('aria-label')||b.innerText.trim()||b.title;
+    rows.push({id,label:label.slice(0,40),wired:!!(b.onclick||b.matches('[data-action],[data-go],[data-module],[data-core-tab],[data-sim],[data-tip]'))});
+    b.click();window.closeDrawer();
+   }
+  }
+  return rows;
+ });
+ console.log('Demo enabled controls exercised',stats.length,'by module',JSON.stringify(Object.fromEntries([...new Set(stats.map(r=>r.id))].map(id=>[id,stats.filter(r=>r.id===id).length]))));
+ expect(stats.length).toBeGreaterThan(18);expect(stats.filter(r=>!r.wired)).toEqual([]);expect(errors).toEqual([]);
+});
