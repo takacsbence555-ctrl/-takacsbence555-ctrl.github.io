@@ -9,7 +9,7 @@ def sql(text,check=True):
     return subprocess.run(COMMAND,input=text.encode(),stdout=subprocess.PIPE,stderr=None if check else subprocess.PIPE,check=check)
 def fingerprint():
     return sql("select md5(string_agg(x,'|' order by x)) from (select pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'{}') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','kavelyq_private') union all select n.nspname||'.'||c.relname||c.relrowsecurity::text||coalesce(c.relacl::text,'{}') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in('public','kavelyq_private') and c.relkind='r' union all select row_to_json(p)::text from pg_policies p where schemaname in('public','kavelyq_private')) s;").stdout
-paths=['audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql','audit/workspace.pending.sql','audit/invitations.pending.sql']
+paths=['audit/definer-paths.pending.sql','audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql','audit/workspace.pending.sql','audit/invitations.pending.sql']
 parts=[]
 for name in paths:
     text=(ROOT/name).read_text();assert text.count('begin;')>=1 and text.rstrip().endswith('commit;')
@@ -43,7 +43,31 @@ select pg_get_functiondef('public.complete_email_notification(uuid,text)'::regpr
 definition:=replace(definition,'request.jwt.claim.role','request.jwt.claim.unexpected_role');execute definition;
 end $$;
 """
-r=sql('begin;\n'+drift+parts[1]+'\nrollback;',check=False)
+r=sql('begin;\n'+drift+parts[2]+'\nrollback;',check=False)
 assert r.returncode!=0 and b'INCOMPATIBLE_NOTIFICATION_BASE' in r.stderr,'Drifted base was not rejected'
 assert fingerprint()==before,'Failed migration left partial schema changes'
 print(json.dumps({'isolated_migration_order':paths,'transactional_rollback':True,'incompatible_base_rejected':True,'failed_migration_atomic':True,'hosted_changes':False}))
+
+# Exercise separate commits and recovery of a pre-change snapshot on a disposable clone.
+import uuid
+target='qa_cutover_'+uuid.uuid4().hex
+db=COMMAND[:COMMAND.index('psql')]
+snapshot=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc','postgres'])
+subprocess.run(db+['createdb','-U','postgres',target],check=True)
+def restore():
+    subprocess.run(db+['pg_restore','-U','postgres','-d',target,'--clean','--if-exists','--exit-on-error','--single-transaction'],input=snapshot,check=True)
+def clone(statement):
+    return subprocess.check_output(COMMAND+['-d',target],input=statement.encode()).decode().strip()
+restore()
+baseline=clone(preflight)
+for name in paths:
+    clone((ROOT/name).read_text())
+assert json.loads(clone(preflight))==report
+assert clone("select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef and proconfig=array['search_path=public'] and has_function_privilege('authenticated',oid,'execute')")=='0'
+# Restore into a fresh database. --clean alone cannot remove new objects absent from the archive.
+subprocess.run(db+['dropdb','-U','postgres',target],check=True)
+subprocess.run(db+['createdb','-U','postgres',target],check=True)
+restore()
+assert clone(preflight)==baseline and fingerprint()==before
+print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
+sql((ROOT/paths[0]).read_text())

@@ -1,8 +1,9 @@
 let routeRestoring=true;
-const withdrawalToken=new URLSearchParams(location.search).get('withdraw_waitlist');
+const privateFragment=new URLSearchParams(location.hash.slice(1));
+const withdrawalToken=privateFragment.get('withdraw_waitlist')||new URLSearchParams(location.search).get('withdraw_waitlist');
 if(withdrawalToken){
  const clean=new URL(location.href);
- clean.searchParams.delete('withdraw_waitlist');
+ clean.searchParams.delete('withdraw_waitlist');if(privateFragment.has('withdraw_waitlist'))clean.hash='';
  history.replaceState(null,'',clean.pathname+clean.search+clean.hash);
 }
 window.__pendingModule = new URLSearchParams(location.search).get("module") || window.__pendingModule || "home";
@@ -2044,12 +2045,33 @@ async function confirmLiveBooking(){
   state.appointments++;state.forecast+=state.price;syncRevenueMath();saveDemoState();
   $$(".book-step").forEach(x=>x.classList.add("hidden"));$("#bookActions")?.classList.add("hidden");$("#bookingSuccess")?.classList.remove("hidden");
   const p=$("#bookingSuccess p");if(p)p.innerHTML=(state.guestLang==="EN"?"<b>BOOKING CONFIRMED</b><br>No online payment was charged.":"<b>BUCHUNG BESTÄTIGT</b><br>Es wurde keine Online-Zahlung abgebucht.")+'<br><button class="secondary small" data-action="manage-guest-booking">Manage booking</button>';
-  bindGuestActions();applyGuestLanguage();saveRoute();toast(state.guestLang==="EN"?"Booking confirmed":"Buchung bestätigt",state.guestLang==="EN"?"No online payment was charged":"Keine Online-Zahlung wurde abgebucht");
+  bindGuestActions();applyGuestLanguage();renderPrivateLink();saveRoute();toast(state.guestLang==="EN"?"Booking confirmed":"Buchung bestätigt",state.guestLang==="EN"?"No online payment was charged":"Keine Online-Zahlung wurde abgebucht");
  }catch(e){console.error(e);state.bookStep=3;bookRefresh();await refreshLiveAvailability();toast(state.guestLang==="EN"?"Could not confirm booking":"Buchung konnte nicht bestätigt werden",state.guestLang==="EN"?"The time may no longer be available.":"Der Termin ist möglicherweise nicht mehr verfügbar.");}
  finally{guestBookingBusy=false;bookRefresh();}
 }
-function guestManageUrl(token){const u=new URL(location.href);u.searchParams.delete("_vercel_share");u.searchParams.set("manage",token);u.searchParams.delete("new_business");u.hash="";return u.toString();}
-function loadManageTokenFromUrl(){const u=new URL(location.href),token=u.searchParams.get("manage");if(!token)return false;if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token)){u.searchParams.delete("manage");history.replaceState(null,"",u.pathname+(u.search?"?"+u.searchParams.toString():""));return false;}state.guestManageToken=token;sessionStorage.setItem("kavelyq-manage-token",token);return true;}
+function guestManageUrl(token){
+ const u=new URL(location.pathname,location.origin);
+ u.searchParams.set('salon',BOOKING_BUSINESS);
+ u.hash=new URLSearchParams({manage:token}).toString();
+ return u.href;
+}
+function renderPrivateLink(){
+ const box=$('#bookingSuccess'),b=state.guestBooking;
+ box?.querySelector('#saveGuestLink')?.remove();
+ if(!box||!b?.manageToken||String(b.status).toLowerCase()==='cancelled')return;
+ const link=document.createElement('a');
+ link.id='saveGuestLink';link.href=guestManageUrl(b.manageToken);
+ link.textContent=state.guestLang==='EN'?'Save private booking link · Anyone with it can change or cancel':'Privaten Buchungslink sichern · Jeder mit Link kann ändern oder stornieren';
+ link.target='_blank';link.rel='noopener noreferrer';box.append(link);
+}
+function loadManageTokenFromUrl(){
+ const u=new URL(location.href),fragment=new URLSearchParams(u.hash.slice(1));
+ const token=fragment.get('manage')||u.searchParams.get('manage');
+ if(!token)return false;
+ u.searchParams.delete('manage');u.hash='';history.replaceState(null,'',u.pathname+u.search);
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token))return false;
+ state.guestManageToken=token;return true;
+}
 async function openGuestBookingManager(){
  const token=state.guestManageToken||state.guestBooking?.manageToken;
  if(!token)return toast(state.guestLang==="EN"?"Management link unavailable":"Buchungslink nicht verfügbar");
@@ -2425,7 +2447,7 @@ function livePerformancePanel(){const zone=ownerDashboardData.business.timezone|
 function openPublicWaitlist(){
  if(!bookingCatalogReady||!selectedServiceSlug())return toast('Choose a service first');
  openDrawer('<h2>Join the waitlist</h2><p>A saved request does not reserve an appointment. No messages are sent by this platform yet.</p><label>Name<input id="waitName" autocomplete="name" maxlength="120"></label><label>Email<input id="waitEmail" type="email" autocomplete="email"></label><label>Phone<input id="waitPhone" type="tel" autocomplete="tel"></label><label>From<input id="waitFrom" type="date" value="'+escLive(bookingDate)+'"></label><label>Until<input id="waitTo" type="date" value="'+escLive(bookingDate)+'"></label><label><input id="waitConsent" type="checkbox"> I permit contact about this waitlist request.</label><p id="waitResult" role="status"></p><button id="waitSubmit" class="primary">Save request</button>');
- $('#waitSubmit').onclick=async()=>{const b=$('#waitSubmit'),out=$('#waitResult');b.disabled=true;try{const r=await supabaseRpc('join_public_waitlist',{p_business_slug:BOOKING_BUSINESS,p_service_slug:selectedServiceSlug(),p_staff_slug:state.barber==='First available'?null:selectedStaffSlug(),p_name:$('#waitName').value.trim(),p_email:$('#waitEmail').value.trim()||null,p_phone:$('#waitPhone').value.trim()||null,p_date_from:$('#waitFrom').value,p_date_to:$('#waitTo').value,p_contact_permission:$('#waitConsent').checked});if(!r?.id||!r.manage_token)throw new Error('Invalid response');const url=new URL(location.href);url.search='';url.searchParams.set('salon',BOOKING_BUSINESS);url.searchParams.set('withdraw_waitlist',r.manage_token);out.textContent='Request saved. No message has been sent. Keep this private link to withdraw: ';const link=document.createElement('a');link.href=url.href;link.textContent='Withdraw this request';out.append(link);b.remove();}catch{out.textContent='Request was not saved. Check contact details, permission and a date range of up to 30 days.';b.disabled=false;}};
+ $('#waitSubmit').onclick=async()=>{const b=$('#waitSubmit'),out=$('#waitResult');b.disabled=true;try{const r=await supabaseRpc('join_public_waitlist',{p_business_slug:BOOKING_BUSINESS,p_service_slug:selectedServiceSlug(),p_staff_slug:state.barber==='First available'?null:selectedStaffSlug(),p_name:$('#waitName').value.trim(),p_email:$('#waitEmail').value.trim()||null,p_phone:$('#waitPhone').value.trim()||null,p_date_from:$('#waitFrom').value,p_date_to:$('#waitTo').value,p_contact_permission:$('#waitConsent').checked});if(!r?.id||!r.manage_token)throw new Error('Invalid response');const url=new URL(location.href);url.search='';url.searchParams.set('salon',BOOKING_BUSINESS);url.hash=new URLSearchParams({withdraw_waitlist:r.manage_token}).toString();out.textContent='Request saved. No message has been sent. Keep this private link to withdraw: ';const link=document.createElement('a');link.href=url.href;link.textContent='Withdraw this request';out.append(link);b.remove();}catch{out.textContent='Request was not saved. Check contact details, permission and a date range of up to 30 days.';b.disabled=false;}};
 }
 async function openIntelligenceReview(){
  openDrawer('<h2>Business intelligence</h2><p id="intelligenceResult" role="status">Loading recorded data…</p>');
@@ -2448,10 +2470,11 @@ async function openIntelligenceReview(){
 
 function syncGuestBookingSummary(server){
  const b=state.guestBooking;if(!b)return;
+ if(server&&server.booking_id!==b.id)return;
  if(server){const local=formatDateTimeLocalInZone(server.starts_at,server.timezone);b.date=local.slice(0,10);b.time=local.slice(11,16);b.status=server.status;b.barber=server.staff_name||b.barber;saveDemoState();}
  if($('#bookingSuccess').classList.contains('hidden'))return;
  $('#sumService').textContent=b.service;$('#sumPrice').textContent=money(b.price);
- const cancelled=String(b.status).toLowerCase()==='cancelled';
+ renderPrivateLink();const cancelled=String(b.status).toLowerCase()==='cancelled';
  $('#sumTime').textContent=b.date+' · '+b.time;$('#sumBarber').textContent=b.barber;
  $('#bookingSuccess h2').textContent=cancelled?'Booking cancelled.':'Booking confirmed.';
  const label=$('#bookingSuccess h2').previousElementSibling;if(label)label.textContent=cancelled?'CANCELLED':'CONFIRMED';

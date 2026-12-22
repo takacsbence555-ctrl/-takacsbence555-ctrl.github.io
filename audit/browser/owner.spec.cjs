@@ -161,8 +161,12 @@ test('standalone pilot existing account sign-in and tenant match',async({page},i
  await page.locator('#ownerEmail').fill(f.email);
  await press(page,'#ownerLoginBtn',info);
  await expect(page.locator('#ownerAuthStatus')).toContainText('Secure sign-in link sent');
- await page.goto(await mailLink(page,f.email));
+ const once=await mailLink(page,f.email);
+ await page.goto(once);
  await expect(page.locator('#ownerAppShell')).toBeVisible();
+ const replay=await page.request.get(once,{maxRedirects:0});
+ expect(replay.headers().location||'').not.toContain('access_token=');
+ expect(replay.status()>=400||/error/.test(replay.headers().location||'')).toBeTruthy();
  expect(new URL(page.url()).port).toBe('4174');
  expect(new URL(page.url()).hash).toBe('');
  expect((await rpc(page,'owner_dashboard')).business.id).toBe(f.d.business.id);
