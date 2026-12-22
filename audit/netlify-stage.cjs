@@ -13,7 +13,11 @@ function stage(dir,settings){
  const out=path.resolve(dir);
  execFileSync(process.execPath,[path.join(__dirname,'build-pilot.cjs'),out]);
  const file=path.join(out,'index.html');
- const html=fs.readFileSync(file,'utf8');
+ const nav='<nav class="pilot-notices" aria-label="Pilot information" style="padding:12px 0;font-size:14px;line-height:2">'+links.join(' · ')+'</nav>';
+ const html=fs.readFileSync(file,'utf8')
+  .replace(/<p class="sales-note">[^<]*<\/p>/,()=>nav)
+  .replace('<label>Email<input id="ownerEmail"',match=>nav+match);
+ if(html.split('class="pilot-notices"').length!==3)throw Error('Missing notice placement');
  if(!html.includes('</body>')||!html.includes('data-invite-only'))throw Error('Unexpected markup');
  fs.writeFileSync(file,html.replace('</body>',()=>'<footer style="padding:1rem 1rem 7rem;text-align:center;background:#171717;color:white">'+links.join(' · ')+'</footer></body>'));
  fs.appendFileSync(path.join(out,'_headers'),'  X-Robots-Tag: noindex, nofollow, noarchive\n');

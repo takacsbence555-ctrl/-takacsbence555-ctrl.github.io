@@ -49,7 +49,13 @@ test('landing actions work without inline scripts',async({page},info)=>{
 
 test('standalone distribution enforces invitation UI, headers and private file boundary',async({page,request},info)=>{
  const base='http://127.0.0.1:4174';
+ await page.goto(base+'/');
+ await expect(page.locator('#salesEntry .pilot-notices a')).toHaveCount(4);
+ await page.locator('#salesEntry .pilot-notices a').first().click({trial:true});
  const res=await page.goto(base+'/?view=hq');
+ expect(res.headers()['x-robots-tag']).toContain('noindex');
+ await expect(page.locator('#ownerAuthGate .pilot-notices a')).toHaveCount(4);
+ await page.locator('#ownerAuthGate .pilot-notices a').nth(1).click({trial:true});
  await page.evaluate(()=>saveDemoState());
  expect(await page.evaluate(()=>localStorage.getItem('operator-demo-state-v2'))).toBeNull();
  expect(res.headers()['cache-control']).toBe('no-store');

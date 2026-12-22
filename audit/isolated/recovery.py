@@ -46,7 +46,7 @@ def verify_boundaries(database):
     end $$;rollback;""")
 
 def verify_erasure(database):
-    query(database,"""begin;do $ declare u uuid; b uuid; c uuid; k uuid; prev uuid; begin
+    query(database,"""begin;do $erase$ declare u uuid; b uuid; c uuid; k uuid; prev uuid; begin
     select m.user_id,m.business_id,x.id into u,b,k from public.business_members m
     join public.bookings x on x.business_id=m.business_id where m.role='owner' limit 1;
     assert k is not null;
@@ -59,7 +59,7 @@ def verify_erasure(database):
     execute 'reset role';
     assert exists(select from public.bookings where id=k and notes is null and customer_id is null and manage_token<>prev);
     assert exists(select from public.customers where id=c and deleted_at is not null and not consent_marketing and not marketing_consent);
-    end $;rollback;""")
+    end $erase$;rollback;""")
     print('PASS restored erasure clears notes, rotates link and revokes both consents')
 
 def main():
