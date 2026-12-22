@@ -1,0 +1,16 @@
+[Unit]
+Description=NELAVUDARI closed pilot probe
+OnFailure=pilot-alert.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+WorkingDirectory=/opt/nelavudari
+EnvironmentFile=/etc/nelavudari/origin
+StandardInput=file:/run/nelavudari/metrics.json
+ExecStart=/usr/bin/env node audit/pilot-watch.cjs
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+TimeoutStartSec=20

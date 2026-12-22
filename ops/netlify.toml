@@ -1,0 +1,8 @@
+# Manual pilot only. Never link the repository for continuous deployment.
+[build]
+  command = "node audit/netlify-stage.cjs"
+  publish = "pilot-dist"
+[build.processing]
+  skip_processing = true
+[build.environment]
+  NODE_VERSION = "24"

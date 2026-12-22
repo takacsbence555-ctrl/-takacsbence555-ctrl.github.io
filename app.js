@@ -85,10 +85,11 @@ const GUEST_SESSION_KEY="kavelyq-guest:"+(new URLSearchParams(location.search).g
 function saveDemoState(){
   const safe={}; PERSIST_KEYS.filter(k=>!PRIVATE_GUEST_KEYS.includes(k)).forEach(k=>safe[k]=state[k]);
   try{const guest={};PRIVATE_GUEST_KEYS.forEach(k=>guest[k]=state[k]);sessionStorage.setItem(GUEST_SESSION_KEY,JSON.stringify(guest))}catch(e){}
+  if(document.documentElement.hasAttribute("data-invite-only"))return;
   try{localStorage.setItem(STORAGE_KEY,JSON.stringify(safe))}catch(e){}
 }
 function loadDemoState(){
-  try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||"null");if(saved){PRIVATE_GUEST_KEYS.forEach(k=>delete saved[k]);Object.assign(state,saved);localStorage.setItem(STORAGE_KEY,JSON.stringify(saved));}const guest=JSON.parse(sessionStorage.getItem(GUEST_SESSION_KEY)||"null");if(guest)PRIVATE_GUEST_KEYS.forEach(k=>{if(guest[k]!==undefined)state[k]=guest[k]})}catch(e){}
+  try{const saved=document.documentElement.hasAttribute('data-invite-only')?null:JSON.parse(localStorage.getItem(STORAGE_KEY)||"null");if(saved){PRIVATE_GUEST_KEYS.forEach(k=>delete saved[k]);Object.assign(state,saved);localStorage.setItem(STORAGE_KEY,JSON.stringify(saved));}const guest=JSON.parse(sessionStorage.getItem(GUEST_SESSION_KEY)||"null");if(guest)PRIVATE_GUEST_KEYS.forEach(k=>{if(guest[k]!==undefined)state[k]=guest[k]})}catch(e){}
 }
 function clearDemoState(){try{localStorage.removeItem(STORAGE_KEY);localStorage.removeItem("operator-demo-state-v1")}catch(e){}}
 loadDemoState();

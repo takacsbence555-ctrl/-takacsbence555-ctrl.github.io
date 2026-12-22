@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "node product.test.cjs && node ui.test.cjs && node --test pilot-adapters.test.cjs notifications.test.cjs notification-runtime.test.cjs pilot-release-gates.test.cjs",
+    "test": "node product.test.cjs && node ui.test.cjs && node --test ops.test.cjs pilot-adapters.test.cjs notifications.test.cjs notification-runtime.test.cjs pilot-release-gates.test.cjs",
     "test:http": "python3 http.test.py"
   },
   "devDependencies": {

@@ -45,6 +45,23 @@ def verify_boundaries(database):
     assert not has_function_privilege('anon','public.claim_due_email_notifications(integer)','EXECUTE');
     end $$;rollback;""")
 
+def verify_erasure(database):
+    query(database,"""begin;do $ declare u uuid; b uuid; c uuid; k uuid; prev uuid; begin
+    select m.user_id,m.business_id,x.id into u,b,k from public.business_members m
+    join public.bookings x on x.business_id=m.business_id where m.role='owner' limit 1;
+    assert k is not null;
+    insert into public.customers(business_id,display_name,consent_marketing,marketing_consent)
+    values(b,'Synthetic erasure',true,true) returning id into c;
+    update public.bookings set customer_id=c,notes='private fixture' where id=k returning manage_token into prev;
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
+    execute 'set local role authenticated';
+    assert public.owner_delete_customer_data(c);
+    execute 'reset role';
+    assert exists(select from public.bookings where id=k and notes is null and customer_id is null and manage_token<>prev);
+    assert exists(select from public.customers where id=c and deleted_at is not null and not consent_marketing and not marketing_consent);
+    end $;rollback;""")
+    print('PASS restored erasure clears notes, rotates link and revokes both consents')
+
 def main():
     # Stop only the local fixture Auth process so the source remains quiescent.
     run(COMPOSE+['stop','auth'])
@@ -86,6 +103,7 @@ def main():
         query(target,"select setval('public.qa_recovery_sequence',101,true)")
         assert manifest(target)==before,'Sequence rollback did not restore state'
         verify_boundaries(target)
+        verify_erasure(target)
         assert manifest('postgres')==before,'Source data changed during drill'
         result={'scope':'isolated synthetic CI database only','tables_verified':len(before['tables']),'sequences_verified':len(before['sequences']),'sequence_tampering_detected':True,**age_result,'backup_sha256':hashlib.sha256(archive).hexdigest(),'encrypted_roundtrip':True,'corruption_rejected':True,'rows_schema_policies_grants_equal':True,'restored_rls_verified':True,'grant_tampering_detected':True,'source_unchanged':True,'duration_seconds':round(time.monotonic()-started,2),'production_backup_verified':False}
         (ROOT/'audit/isolated/recovery-result.json').write_text(json.dumps(result,indent=2)+'\n')

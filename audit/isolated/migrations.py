@@ -9,7 +9,7 @@ def sql(text,check=True):
     return subprocess.run(COMMAND,input=text.encode(),stdout=subprocess.PIPE,stderr=None if check else subprocess.PIPE,check=check)
 def fingerprint():
     return sql("select md5(string_agg(x,'|' order by x)) from (select pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'{}') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','kavelyq_private') union all select n.nspname||'.'||c.relname||c.relrowsecurity::text||coalesce(c.relacl::text,'{}') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in('public','kavelyq_private') and c.relkind='r' union all select row_to_json(p)::text from pg_policies p where schemaname in('public','kavelyq_private')) s;").stdout
-paths=['audit/definer-paths.pending.sql','audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql','audit/workspace.pending.sql','audit/invitations.pending.sql']
+paths=['audit/definer-paths.pending.sql','audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql','audit/workspace.pending.sql','audit/erasure.pending.sql','audit/invitations.pending.sql']
 parts=[]
 for name in paths:
     text=(ROOT/name).read_text();assert text.count('begin;')>=1 and text.rstrip().endswith('commit;')
@@ -71,3 +71,4 @@ restore()
 assert clone(preflight)==baseline and fingerprint()==before
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
 sql((ROOT/paths[0]).read_text())
+sql((ROOT/paths[-2]).read_text())
