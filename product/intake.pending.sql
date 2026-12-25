@@ -74,4 +74,17 @@ begin
 end $$;
 revoke all on function kavelyq_private.erase_notice() from public,anon,authenticated;
 create trigger erase_notice after update of customer_id on public.bookings for each row execute function kavelyq_private.erase_notice();
+create function public.owner_withdrawals(p_booking uuid default null) returns jsonb language plpgsql security definer set search_path='' as $$
+declare b uuid:=kavelyq_private.require_business_owner();
+begin
+ if (select count(*) from public.business_members where user_id=auth.uid() and role in ('owner','manager'))<>1 or not exists(select from public.business_members where business_id=b and user_id=auth.uid() and role='owner') then raise exception 'FORBIDDEN' using errcode='42501';end if;
+ if p_booking is not null then
+ update kavelyq_private.withdrawals set acknowledged=clock_timestamp() where booking=p_booking and business_id=b and acknowledged is null;
+ if not found then raise exception 'NOT_PENDING';end if;
+ end if;
+ return coalesce((select jsonb_agg(jsonb_build_object('booking',booking,'name',name,'email',email,'received',received) order by received) from kavelyq_private.withdrawals where business_id=b and acknowledged is null),'[]');
+end $$;
+revoke all on function public.owner_withdrawals(uuid) from public,anon;
+grant execute on function public.owner_withdrawals(uuid) to authenticated;
+notify pgrst, 'reload schema';
 commit;

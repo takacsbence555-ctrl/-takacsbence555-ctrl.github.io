@@ -31,6 +31,22 @@ begin
 end $$;
 revoke all on function kavelyq_private.inventory_history() from public,anon,authenticated;
 create trigger inventory_history after insert or update on kavelyq_private.plans for each row execute function kavelyq_private.inventory_history();
+create table kavelyq_private.roster_access(
+ business_id uuid not null, user_id uuid not null,site uuid not null references kavelyq_private.plans,
+ primary key(business_id,user_id,site),foreign key(business_id,user_id) references public.business_members on delete cascade);
+alter table kavelyq_private.roster_access enable row level security;
+revoke all on kavelyq_private.roster_access from public,anon,authenticated;
+create function public.staff_schedule() returns jsonb language sql stable security definer set search_path='' as $$
+ select coalesce(jsonb_agg(jsonb_build_object('site',i.label,'zone',b.timezone,'staff',s.display_name,'start',h.begins,'end',h.finishes) order by h.begins),'[]')
+ from kavelyq_private.roster_access r join public.business_members m using(business_id,user_id)
+ join kavelyq_private.plans i on i.business_id=r.business_id and i.id=r.site and not i.archived
+ join kavelyq_private.site_shifts h on h.business_id=r.business_id and h.site=r.site
+ join public.businesses b on b.id=h.business_id
+ join public.staff s on s.business_id=b.id and s.id=h.staff and s.active
+ where r.user_id=auth.uid() and m.role='staff' and h.finishes>=now() and kavelyq_private.business_accepts_live_operations(b.id)
+$$;
+revoke all on function public.staff_schedule() from public,anon;
+grant execute on function public.staff_schedule() to authenticated;
 create function public.owner_operations(p jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
 declare b uuid:=kavelyq_private.require_business_owner(); u uuid:=auth.uid(); op text:=coalesce(p->>'op','read');
  rid uuid:=(p->>'id')::uuid; emp uuid:=(p->>'staff')::uuid; v uuid:=(p->>'vendor')::uuid; bk uuid:=(p->>'booking')::uuid;
@@ -42,7 +58,7 @@ begin
  select timezone into zone from public.businesses where id=b;
  if op='read' then
  return jsonb_build_object('business',b,'owner',is_owner,'zone',zone,
- 'staff',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',display_name) order by display_name) from public.staff where business_id=b and active),'[]'),
+ 'members',case when is_owner then coalesce((select jsonb_agg(jsonb_build_object('id',m.user_id,'sites',coalesce((select jsonb_agg(site) from kavelyq_private.roster_access where business_id=b and user_id=m.user_id),'[]'))) from public.business_members m where m.business_id=b and m.role='staff'),'[]') else '[]'::jsonb end,'staff',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',display_name) order by display_name) from public.staff where business_id=b and active),'[]'),
  'vendors',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',name) order by name) from kavelyq_private.vendors where business_id=b),'[]'),
  'movements',coalesce((select jsonb_agg(to_jsonb(t)) from (select i.label,l.delta,l.balance,l.created,l.kind,s.name vendor from kavelyq_private.stock_log l join kavelyq_private.plans i on i.id=l.item and i.business_id=b left join kavelyq_private.vendors s on s.id=l.vendor and s.business_id=b where l.business_id=b order by l.created desc limit 100)t),'[]'),
  'shifts',coalesce((select jsonb_agg(to_jsonb(t)) from (select h.id,h.site,i.label,s.display_name,h.begins,h.finishes,
@@ -63,6 +79,19 @@ begin
  update kavelyq_private.plans set amount=amount+qty,version=version+1,changed_by=u,changed_at=now() where id=rid;
  select id into strict logid from kavelyq_private.stock_log where item=rid and revision=rec.version+1;
  update kavelyq_private.stock_log set vendor=v,booking=bk,kind=op where id=logid;
+ elsif is_owner and op='transfer' then
+ select * into rec from kavelyq_private.plans where id=rid and business_id=b and kind='inventory' and not archived for update;
+ if rec.id is null or rec.version is distinct from (p->>'version')::integer or qty is null or qty not between 1 and rec.amount then raise exception 'INVALID_TRANSFER';end if;
+ update kavelyq_private.plans set amount=amount+qty,version=version+1,changed_by=u,changed_at=now()
+ where business_id=b and kind='inventory' and not archived and id=(p->>'destination')::uuid and version=(p->>'targetVersion')::int and lower(label)=lower(rec.label) and location_id is distinct from rec.location_id;
+ if not found then raise exception 'INVALID_DESTINATION';end if;
+ update kavelyq_private.plans set amount=amount-qty,version=version+1,changed_by=u,changed_at=now() where id=rid;
+ update kavelyq_private.stock_log set kind='transfer out' where item=rid and revision=rec.version+1;
+ update kavelyq_private.stock_log set kind='transfer in' where item=(p->>'destination')::uuid and revision=(p->>'targetVersion')::integer+1;
+ elsif is_owner and op in ('allow','deny') then
+ if not exists(select from public.business_members where business_id=b and user_id=emp and role='staff') or not exists(select from kavelyq_private.plans where business_id=b and id=rid and kind='locations' and not archived) then raise exception 'INVALID_ACCESS';end if;
+ if op='allow' then insert into kavelyq_private.roster_access values(b,emp,rid) on conflict do nothing;
+ else delete from kavelyq_private.roster_access where business_id=b and user_id=emp and site=rid;end if;
  elsif is_owner and op='supplier' then
  insert into kavelyq_private.vendors(business_id,name) values(b,btrim(p->>'name'));
  elsif is_owner and op='shift' then
@@ -89,4 +118,5 @@ begin
 end $shift$;
 revoke all on function kavelyq_private.shift_boundary() from public,anon,authenticated;
 create trigger shift_boundary before insert or update of starts_at,ends_at,staff_id on public.bookings for each row execute function kavelyq_private.shift_boundary();
+notify pgrst, 'reload schema';
 commit;

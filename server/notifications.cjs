@@ -14,12 +14,12 @@ function renderNotification(job,{from,appOrigin}){
  let time;try{time=new Intl.DateTimeFormat('en-GB',{timeZone:p.timezone,dateStyle:'full',timeStyle:'short'}).format(date);}catch{throw new DeliveryError('INVALID_TIMEZONE');}
  const title={booking_confirmation:'Booking confirmed',booking_reminder:'Appointment reminder',booking_cancelled:'Booking cancelled'}[job.template];
  const lines=[title,String(p.business_name||'Your business'),String(p.service_name||'Appointment')+' · '+time];
- let manage='';if(job.template!=='booking_cancelled'){if(!/^[0-9a-f-]{36}$/i.test(p.manage_token||''))throw new DeliveryError('INVALID_MANAGEMENT_TOKEN');manage=appOrigin+'/?manage='+encodeURIComponent(p.manage_token);lines.push('Manage your appointment: '+manage);}
+ let manage='';if(job.template!=='booking_cancelled'){if(!/^[0-9a-f-]{36}$/i.test(p.manage_token||''))throw new DeliveryError('INVALID_MANAGEMENT_TOKEN');manage=appOrigin+'/#manage='+encodeURIComponent(p.manage_token);lines.push('Manage your appointment: '+manage);}
  return {from,to:[job.destination],subject:title+' · '+String(p.business_name||'NELAVUDARI').replace(/[\r\n]/g,' ').slice(0,120),text:lines.join('\n'),html:'<!doctype html><html lang="en"><head><title>'+escape(title)+'</title></head><body><h1>'+escape(title)+'</h1><p>'+escape(lines[1])+'</p><p>'+escape(lines[2])+'</p>'+(manage?'<p><a href="'+escape(manage)+'">Manage your appointment</a></p>':'')+'</body></html>'};
 }
 function createResendProvider({apiKey,fetchImpl=fetch,timeoutMs=10000}){
  if(!apiKey)throw new DeliveryError('PROVIDER_NOT_CONFIGURED');
- return {async send(message,key){let r;try{r=await fetchImpl('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(message),signal:AbortSignal.timeout(timeoutMs)});}catch{throw new DeliveryError('PROVIDER_NETWORK_FAILURE',true);}
+ return {async send(message,key){let r;try{r=await fetchImpl('https://api.resend.com/emails',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(message),signal:AbortSignal.timeout(timeoutMs)});}catch{throw new DeliveryError('PROVIDER_NETWORK_FAILURE',true);}
  if(!r.ok)throw new DeliveryError(r.status===429?'PROVIDER_RATE_LIMIT':r.status>=500?'PROVIDER_UNAVAILABLE':'PROVIDER_REJECTED',r.status===429||r.status>=500);
  let body;try{body=await r.json()}catch{throw new DeliveryError('INVALID_PROVIDER_RESPONSE',true)}if(typeof body.id!=='string'||!body.id)throw new DeliveryError('INVALID_PROVIDER_RESPONSE',true);return {id:body.id};}};
 }

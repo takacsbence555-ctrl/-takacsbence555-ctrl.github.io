@@ -1,6 +1,6 @@
 begin;
 do $test$
-declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;
+declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid;
 begin
  select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) limit 1;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
@@ -19,6 +19,8 @@ begin
  perform public.booking_rights(tok,'Synthetic','qa@example.invalid',true);
  assert (select count(*) from kavelyq_private.withdrawals where booking=bk)=1;
  execute 'set local role authenticated';
+ assert jsonb_array_length(public.owner_withdrawals())=1;
+ assert public.owner_withdrawals(bk)='[]'::jsonb;
  site:=(public.owner_workspace('{"op":"save","kind":"locations","label":"Synthetic test branch","amount":0,"target":0}')#>>'{}')::uuid;
  item:=(public.owner_workspace('{"op":"save","kind":"inventory","label":"Synthetic material","amount":4,"target":10}')#>>'{}')::uuid;
  perform public.owner_operations('{"op":"supplier","name":"Synthetic supplier"}');
@@ -32,8 +34,22 @@ begin
  perform public.owner_operations(payload);
  begin perform public.owner_operations(payload);raise exception 'double assignment';exception when exclusion_violation then null;end;
  execute 'reset role';
+ select id into strict worker from auth.users where email='allowed@example.invalid';
+ insert into public.business_members(business_id,user_id,role) values(b,worker,'staff');
+ perform public.owner_operations(jsonb_build_object('op','allow','staff',worker,'id',site));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',worker,'role','authenticated')::text,true);
+ assert jsonb_array_length(public.staff_schedule())=1;
+ begin perform public.owner_operations('{}');raise exception 'staff escalation';exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
+ perform public.owner_operations(jsonb_build_object('op','deny','staff',worker,'id',site));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',worker,'role','authenticated')::text,true);
+ assert public.staff_schedule()='[]'::jsonb;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
  assert (select amount from kavelyq_private.plans where id=item)=7;
  assert (select sum(delta) from kavelyq_private.stock_log l where l.item=(select id from kavelyq_private.plans where business_id=b and label='Synthetic material'))=7;
+ dest:=(public.owner_workspace(jsonb_build_object('op','save','kind','inventory','label','Synthetic material','amount',0,'target',10,'location',site))#>>'{}')::uuid;
+ perform public.owner_operations(jsonb_build_object('op','transfer','id',item,'version',3,'quantity',2,'destination',dest,'targetVersion',1));
+ assert (select amount from kavelyq_private.plans where id=dest)=2 and (select amount from kavelyq_private.plans where id=item)=5;
  select id into foreign_item from public.staff where business_id<>b limit 1;
  assert foreign_item is not null;
  begin perform public.owner_operations(payload||jsonb_build_object('staff',foreign_item));raise exception 'foreign employee';exception when raise_exception then assert sqlerrm='INVALID_ASSIGNMENT';end;

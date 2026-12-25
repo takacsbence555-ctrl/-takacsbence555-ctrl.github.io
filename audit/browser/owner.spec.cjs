@@ -36,7 +36,7 @@ for(const id of tabs){
  await expect(page.locator('#moduleContent [aria-busy=true]')).toHaveCount(0);
  const controls=await page.locator('#moduleContent button:visible:enabled').evaluateAll(nodes=>nodes.map(b=>({
   label:(b.getAttribute('aria-label')||b.innerText||b.title).trim(),
-  wired:!!(b.onclick||b.matches('[data-action],[data-go]')||(b.matches('[data-record]')&&b.closest('.saved-body')?.onclick))
+  wired:!!((b.type==='submit'&&b.form&&b.closest('.site-operations')?.onsubmit)||b.onclick||b.matches('[data-action],[data-go]')||(b.matches('[data-record]')&&b.closest('.saved-body')?.onclick))
  })));
  controlCounts[id]=controls.length;
  expect(controls.filter(c=>!c.wired||!c.label),id).toEqual([]);
@@ -175,7 +175,11 @@ test('standalone pilot existing account sign-in and tenant match',async({page},i
 });
 
 test('site calendar and stock receipts use the signed salon',async({page},info)=>{
- await onboard(page,info,'barber','operations');
+ const fixture=await onboard(page,info,'barber','operations');
+ const initial=await rpc(page,'owner_operations',{p:{}});
+ expect(initial.business).toBe(fixture.d.business.id);
+ expect(initial.owner).toBe(true);
+ expect(initial.staff.length).toBeGreaterThan(0);
  for(const k of ['locations','inventory']){
   await module(page,k,info);
   await page.locator('#recordName').fill('Branch '+k);

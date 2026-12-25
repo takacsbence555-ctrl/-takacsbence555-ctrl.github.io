@@ -1708,6 +1708,14 @@ async function resumeOwnerSignIn(){
   const roles=JSON.parse(await membership.text());if(!Array.isArray(roles))throw new Error('AUTH_UNAVAILABLE');
   if(epoch!==ownerSessionEpoch)return;
   if(roles.some(x=>['owner','manager'].includes(x.role))){history.replaceState(null,'',location.pathname+'?view=hq');return showOwnerApp(false);}
+  if(roles.some(x=>x.role==='staff')&&document.documentElement.hasAttribute('data-invite-only')){
+   const shifts=await ownerRpc('staff_schedule',{});
+   if(epoch!==ownerSessionEpoch)return;
+   showOwnerGate('Assigned site schedule');
+   const roster=document.createElement('section');roster.id='staffSchedule';
+   roster.innerHTML='<h2>Upcoming shifts</h2>'+(shifts.map(h=>'<p>'+escLive(h.site)+' · '+escLive(h.staff)+' · '+escLive(new Date(h.start).toLocaleString('en-GB',{timeZone:h.zone}))+' – '+escLive(new Date(h.end).toLocaleString('en-GB',{timeZone:h.zone}))+' · '+escLive(h.zone)+'</p>').join('')||'<p>No assigned shifts.</p>');
+   $('#ownerAuthStatus').after(roster);return;
+  }
   if(roles.length){expireOwnerSession('This account does not have Owner access. Contact your business owner.');return;}
   showOwnerGate('Sign-in verified. Create your business to continue.');openBusinessSetup();
  }catch(e){if(epoch===ownerSessionEpoch)expireOwnerSession(e.message==='AUTH_REQUIRED'?'Session expired. Request a new secure link.':'Sign-in could not be verified. Check your connection and request a fresh link.');}
@@ -1747,6 +1755,7 @@ function showOwnerApp(demo=false){
  }).catch(()=>{if(epoch===ownerSessionEpoch)expireOwnerSession("Sign-in expired. Request a new secure link.");});
 }
 function showOwnerGate(message=""){
+ $("#staffSchedule")?.remove();
  $("#ownerAppShell")?.classList.add("hidden");$("#ownerAuthGate")?.classList.remove("hidden");const s=$("#ownerAuthStatus");if(s)s.textContent=message;$("#ownerAuthCancel")?.classList.toggle("hidden",!ownerAccessToken);
 }
 async function startOwnerTrial(){
@@ -2299,6 +2308,10 @@ async function renderOperations(host,kind,items,active,reload){
  if(kind==='locations'){
   html='<h3>Site calendar · '+escLive(data.zone)+'</h3><p>Shifts assign whole appointments. Unassigned hours remain at the main salon.</p>';
   if(data.owner&&sites.length&&data.staff.length)html+='<form>'+select('Location','id',sites)+select('Team member','staff',data.staff)+'<label>Starts<input name="start" type="datetime-local" required></label><label>Ends<input name="end" type="datetime-local" required></label>'+send('shift','Schedule shift')+'</form>';
+  if(data.owner&&sites.length&&data.members?.length){
+   html+='<h4>Read-only staff access</h4><p>Staff can see team shifts at assigned sites. Verify the account reference before granting access.</p>'+
+    data.members.map(member=>'<form><p>'+escLive(member.id)+'</p><input type="hidden" name="staff" value="'+escLive(member.id)+'">'+select('Site access','id',sites.map(x=>({...x,label:x.label+(member.sites.includes(x.id)?' · allowed':' · hidden')})))+send('allow','Grant schedule access')+send('deny','Revoke schedule access')+'</form>').join('');
+  }
   html+='<label>Show location<select id="calendarSite"><option value="">All sites</option>'+opts(sites)+'</select></label>'+
    data.shifts.map(h=>'<div data-shift-site="'+escLive(h.site)+'"><h4>'+escLive(h.label)+' · '+escLive(h.display_name)+'</h4><p>'+local(h.begins)+' – '+local(h.finishes)+'</p>'+
    h.slots.map(x=>'<p>'+local(x.start)+' – '+local(x.end)+' · '+escLive(x.status)+'</p>').join('')+
@@ -2307,6 +2320,7 @@ async function renderOperations(host,kind,items,active,reload){
   html='<h3>Suppliers and materials</h3>'+(data.owner?'<form><label>Supplier name<input name="name" maxlength="80" required></label>'+send('supplier','Add supplier')+'</form>':'');
   if(stock.length){
    const fields=select('Material','id',stock.map(r=>({...r,label:r.label+' · '+(sites.find(s=>s.id===r.location)?.label||'Main salon')})))+'<label>Units<input required type="number" step="1" min="1" max="1000000000" name="quantity"></label>';
+   if(data.owner&&stock.length>1)html+='<form>'+fields+select('Destination · same material at a different site','destination',stock.map(r=>({...r,label:r.label+' · '+(sites.find(s=>s.id===r.location)?.label||'Main salon')})))+send('transfer','Transfer stock')+'</form>';
    if(data.vendors.length)html+='<form>'+fields+select('Supplier','vendor',data.vendors)+send('receive','Receive stock')+'</form>';
    html+='<form>'+fields+'<label>Completed booking reference<input required name="booking" maxlength="36"></label>'+send('consume','Record consumption')+'</form>';
   }
@@ -2319,7 +2333,7 @@ async function renderOperations(host,kind,items,active,reload){
  host.onsubmit=async e=>{
   e.preventDefault();if(!active()||saving)return;
   const p=Object.fromEntries(new FormData(e.target));p.op=e.submitter?.value||e.target.querySelector('button').value;
-  p.version=stock.find(r=>r.id===p.id)?.version;
+  p.targetVersion=stock.find(r=>r.id===p.destination)?.version;p.version=stock.find(r=>r.id===p.id)?.version;
   saving=true;status.textContent='Saving…';
   try{await ownerRpc('owner_operations',{p});if(active()&&host.isConnected)await reload();}
   catch{status.textContent='Not confirmed. Check availability, permissions, stock and booking reference. Reload before retrying.';}
@@ -2384,7 +2398,9 @@ async function bindSavedPanel(){
   const sites=items.filter(i=>i.kind==='locations');
   if(['decisions','impact','grow','autopilot'].includes(kind)){
    const measured=decisions.filter(d=>d.value!=null);
-   body.innerHTML='<p>'+decisions.filter(d=>d.executed).length+' manually executed · '+measured.length+' linked completions · '+escLive(money(measured.reduce((sum,d)=>sum+Number(d.value),0)/100))+' recorded service value. This does not establish incremental revenue or payment.</p>'+
+   const completed=decisions.filter(d=>d.executed).length;
+   const rate=completed?(100*measured.length/completed).toFixed(1)+'%':'No executions';
+   body.innerHTML='<p>Execution to completion · '+rate+'</p><p>'+decisions.filter(d=>d.executed).length+' manually executed · '+measured.length+' linked completions · '+escLive(money(measured.reduce((sum,d)=>sum+Number(d.value),0)/100))+' recorded service value. This does not establish incremental revenue or payment.</p>'+
     decisions.map((d,i)=>'<article data-index="'+i+'"><h3>'+escLive(d.kind)+' · '+escLive(d.subject||'Unavailable')+' · '+escLive(d.id.slice(0,8))+'</h3><p>'+escLive(d.status)+(d.executed?' · executed '+escLive(new Date(d.executed).toLocaleString()):'')+'</p>'+
     (kind==='impact'||d.status==='cancelled'?'':d.linked?'<p>Outcome recorded</p>':d.executed?
     '<label>Completed booking reference<input placeholder="Booking UUID"></label>'+button('link','Link completed booking'):
@@ -2441,7 +2457,7 @@ function liveWorkspace(id){
  const d=ownerDashboardData,zone=d.business.timezone||'Europe/Vienna';
  const head='<p class="demo-chip" role="status">LIVE WORKSPACE · Database records only · No payments or customer messages sent</p>';
  if(['goals','simulator','inventory'].includes(id))return head+planningPanel(id,d)+savedPanel();
- if(id==='live')return head+liveOwnerPanel()+'<button class="secondary" data-go="calendar">Full calendar</button><button class="secondary" id="deliveryStatus">Check delivery status</button>';
+ if(id==='live')return head+liveOwnerPanel()+'<button type="button" class="secondary" id="withdrawalInbox">Review statutory notices</button>'+'<button class="secondary" data-go="calendar">Full calendar</button><button class="secondary" id="deliveryStatus">Check delivery status</button>';
  if(id==='locations')return head+savedPanel()+'<section class="panel"><h2>'+escLive(d.business.name)+'</h2><p>Current salon · '+escLive(zone)+' · '+escLive(d.business.currency||'EUR')+'</p><button class="secondary" data-go="settings">Manage salon settings</button></section>'+liveIndustryPanel();
  if(id==='impact')return head+savedPanel()+livePerformancePanel()+'<p>Recorded outcomes only. No revenue is attributed to automated actions.</p>';
  if(['decisions','grow','autopilot','memory'].includes(id)){
@@ -2469,6 +2485,20 @@ function bindLiveWorkspace(){
  bindPlanningPanel();
  $$('#sideNav [data-module]').forEach(b=>b.classList.toggle('active',b.dataset.module===state.module));
  const delivery=$("#deliveryStatus");if(delivery)delivery.onclick=async()=>{openDrawer("<h2>Notification delivery</h2><p id=\"deliveryStatusResult\" role=\"status\">Loading…</p>");const output=$("#deliveryStatusResult"),revision=drawerRevision;try{const r=await ownerRpc("owner_communication_status");if(revision!==drawerRevision)return;output.textContent=(r.delivery_enabled?"Provider enabled. Verify actual delivery in provider logs.":"Delivery disabled. No verified provider is enabled.")+" Pending: "+Number(r.pending)+". Failed: "+Number(r.failed)+". Processing: "+Number(r.processing)+". "+r.monitoring_note;}catch{if(revision!==drawerRevision)return;const out=$("#deliveryStatusResult");if(out)out.textContent="Delivery status could not be loaded. No message was sent.";}};
+ const inbox=$('#withdrawalInbox');
+ if(inbox)inbox.onclick=async()=>{
+  const epoch=ownerSessionEpoch;
+  async function review(id=null){
+   try{
+    const rows=await ownerRpc('owner_withdrawals',{p_booking:id});
+    if(epoch!==ownerSessionEpoch||!inbox.isConnected)return;
+    openDrawer('<h2>Withdrawal notices</h2><p>Send the receipt separately. Recording acknowledgement does not cancel an appointment or send email.</p>'+
+      (rows.map((r,i)=>'<section><p>'+escLive(r.name)+' · '+escLive(r.email)+'</p><p>'+escLive(r.booking)+' · '+escLive(r.received)+'</p><button class="secondary" data-ack="'+i+'">Record manual acknowledgement</button></section>').join('')||'<p>No pending notices.</p>'));
+    $('[data-ack]').forEach(x=>x.onclick=()=>{if(confirm('Confirm you sent the durable receipt and verified the booking.'))review(rows[x.dataset.ack].booking);});
+   }catch{if(epoch===ownerSessionEpoch)toast('Notice inbox unavailable','Check owner permissions and product migration.');}
+  }
+  await review();
+ };
  const intelligence=$("#intelligenceReview");if(intelligence)intelligence.onclick=openIntelligenceReview;
  $$('[data-calendar-view]').forEach(b=>b.onclick=()=>{liveCalendarView=b.dataset.calendarView;renderModule('calendar')});
  const date=$('#liveCalendarDate');if(date)date.onchange=()=>{if(date.value){liveCalendarDate=date.value;renderModule('calendar')}};
