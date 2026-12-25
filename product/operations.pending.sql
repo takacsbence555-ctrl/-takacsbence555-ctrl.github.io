@@ -79,14 +79,14 @@ begin
 end $$;
 revoke all on function public.owner_operations(jsonb) from public,anon;
 grant execute on function public.owner_operations(jsonb) to authenticated;
-create function kavelyq_private.shift_boundary() returns trigger language plpgsql security definer set search_path='' as $
+create function kavelyq_private.shift_boundary() returns trigger language plpgsql security definer set search_path='' as $shift$
 begin
  if new.status in ('confirmed','pending') then
  perform pg_advisory_xact_lock(hashtextextended(new.business_id::text,0));
  if exists(select from kavelyq_private.site_shifts h where h.business_id=new.business_id and h.staff=new.staff_id and h.begins<new.ends_at and h.finishes>new.starts_at and (h.begins>new.starts_at or h.finishes<new.ends_at)) then raise exception 'SPLIT_BOOKING';end if;
  end if;
  return new;
-end $;
+end $shift$;
 revoke all on function kavelyq_private.shift_boundary() from public,anon,authenticated;
 create trigger shift_boundary before insert or update of starts_at,ends_at,staff_id on public.bookings for each row execute function kavelyq_private.shift_boundary();
 commit;

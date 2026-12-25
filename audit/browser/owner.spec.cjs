@@ -173,3 +173,35 @@ test('standalone pilot existing account sign-in and tenant match',async({page},i
  await module(page,'inventory',info);
  await expect(page.locator('#recordName')).toBeVisible();
 });
+
+test('site calendar and stock receipts use the signed salon',async({page},info)=>{
+ await onboard(page,info,'barber','operations');
+ for(const k of ['locations','inventory']){
+  await module(page,k,info);
+  await page.locator('#recordName').fill('Branch '+k);
+  if(k==='inventory'){
+   await page.locator('.pilot-tool input').first().fill('4');
+   await page.locator('.pilot-tool input').last().fill('10');
+   await page.locator('#recordSite').selectOption({label:'Branch locations'});
+  }
+  await press(page,'[data-record=save]',info);
+  await expect(page.locator('.saved-plans article')).toContainText('Branch '+k);
+  const panel=page.locator('.site-operations');
+  if(k==='locations'){
+   await panel.getByLabel('Starts').fill('2037-01-05T10:00');
+   await panel.getByLabel('Ends').fill('2037-01-05T16:00');
+   await press(page,panel.getByRole('button',{name:'Schedule shift'}),info);
+   await expect(panel.locator('[data-shift-site]')).toHaveCount(1);
+   await press(page,panel.getByRole('button',{name:'Remove shift'}),info);
+   await expect(panel.locator('[data-shift-site]')).toHaveCount(0);
+  }else{
+   await panel.getByLabel('Supplier name').fill('Fixture supplier');
+   await press(page,panel.getByRole('button',{name:'Add supplier'}),info);
+   await expect(panel.getByRole('button',{name:'Receive stock'})).toBeVisible();
+   await panel.getByLabel('Units').first().fill('3');
+   await press(page,panel.getByRole('button',{name:'Receive stock'}),info);
+   await expect(panel).toContainText('receive Fixture supplier');
+   await expect(page.locator('.saved-plans article')).toContainText('7 on hand');
+  }
+ }
+});

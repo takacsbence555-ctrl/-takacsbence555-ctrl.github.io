@@ -1764,7 +1764,7 @@ async function startOwnerTrial(){
 }
 function openBusinessSetup(){
  const wrap=document.createElement("div");wrap.className="live-booking-modal";
- wrap.innerHTML='<div class="live-booking-card" role="dialog" aria-modal="true" aria-label="Create your business"><button type="button" class="modal-close" aria-label="Close business setup">×</button><small>NELAVUDARI · NEW BUSINESS</small><h2>Create your business</h2><p>14 days free · no card required</p><label>Business type<select id="setupIndustry"><option value="barber">Barber &amp; Hair</option><option value="beauty">Beauty &amp; Makeup</option><option value="nails">Nails &amp; Lashes</option><option value="wellness">Massage &amp; Spa</option><option value="other">Other Services</option></select></label><label>Business name<input id="setupBusiness" placeholder="Studio name"></label><label>Booking link<input id="setupSlug" placeholder="studio-name"></label><label>Your / first staff name<input id="setupStaff" placeholder="Your name"></label><label>First service<input id="setupService" placeholder="Haircut"></label><label>Duration (minutes)<input id="setupDuration" type="number" min="5" value="45"></label><label>Currency<select id="setupCurrency"><option value="GBP">GBP</option><option value="EUR">EUR</option><option value="USD">USD</option><option value="CAD">CAD</option><option value="AUD">AUD</option><option value="NZD">NZD</option><option value="CHF">CHF</option></select></label><label>Business timezone<input id="setupTimezone" value="Europe/London"></label><label>Price in selected currency<input id="setupPrice" type="number" min="0" step="0.01" value="45.00"></label><button class="primary" id="setupCreate">Create business & start trial</button><span id="setupStatus"></span></div>';
+ wrap.innerHTML='<div class="live-booking-card" role="dialog" aria-modal="true" aria-label="Create your business"><button type="button" class="modal-close" aria-label="Close business setup">×</button><small>NELAVUDARI · NEW BUSINESS</small><h2>Create your business</h2><p>Pilot period set by administrator · no card required</p><label>Business type<select id="setupIndustry"><option value="barber">Barber &amp; Hair</option><option value="beauty">Beauty &amp; Makeup</option><option value="nails">Nails &amp; Lashes</option><option value="wellness">Massage &amp; Spa</option><option value="other">Other Services</option></select></label><label>Business name<input id="setupBusiness" placeholder="Studio name"></label><label>Booking link<input id="setupSlug" placeholder="studio-name"></label><label>Your / first staff name<input id="setupStaff" placeholder="Your name"></label><label>First service<input id="setupService" placeholder="Haircut"></label><label>Duration (minutes)<input id="setupDuration" type="number" min="5" value="45"></label><label>Currency<select id="setupCurrency"><option value="GBP">GBP</option><option value="EUR">EUR</option><option value="USD">USD</option><option value="CAD">CAD</option><option value="AUD">AUD</option><option value="NZD">NZD</option><option value="CHF">CHF</option></select></label><label>Business timezone<input id="setupTimezone" value="Europe/London"></label><label>Price in selected currency<input id="setupPrice" type="number" min="0" step="0.01" value="45.00"></label><button class="primary" id="setupCreate">Create business & start trial</button><span id="setupStatus"></span></div>';
  const previousFocus=document.activeElement;document.body.appendChild(wrap);
  const close=()=>{wrap.remove();if(previousFocus?.isConnected)previousFocus.focus();};wrap.querySelector(".modal-close").onclick=close;
  wrap.onkeydown=e=>{if(e.key==="Escape"){e.preventDefault();close();}if(e.key==="Tab"){const a=[...wrap.querySelectorAll("button,input,select")].filter(x=>!x.disabled),first=a[0],last=a[a.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}};wrap.querySelector("#setupIndustry").focus();
@@ -1783,7 +1783,7 @@ function openBusinessSetup(){
   button.disabled=true;st.textContent="Creating your NELAVUDARI workspace…";
   try{
    const out=await ownerRpc("create_owner_business_industry_v2",{p_business_type:wrap.querySelector("#setupIndustry").value,p_timezone:wrap.querySelector("#setupTimezone").value,p_currency:wrap.querySelector("#setupCurrency").value,p_name:wrap.querySelector("#setupBusiness").value,p_public_slug:wrap.querySelector("#setupSlug").value,p_staff_name:wrap.querySelector("#setupStaff").value,p_service_name:wrap.querySelector("#setupService").value,p_duration_minutes:Number(wrap.querySelector("#setupDuration").value),p_price_cents:eurosToCents(wrap.querySelector("#setupPrice").value)});
-   if(!out?.business_id||!out.public_slug)throw new Error("INVALID_SETUP_RESPONSE");close();history.replaceState(null,"",location.pathname+"?view=hq");$("#salesEntry")?.classList.add("hidden");setView("hq");await showOwnerApp(false);toast("NELAVUDARI workspace created","Your 14-day free trial is active · booking link: ?salon="+out.public_slug);
+   if(!out?.business_id||!out.public_slug)throw new Error("INVALID_SETUP_RESPONSE");close();history.replaceState(null,"",location.pathname+"?view=hq");$("#salesEntry")?.classList.add("hidden");setView("hq");await showOwnerApp(false);toast("NELAVUDARI workspace created","Access until "+new Date(out.trial_ends_at).toLocaleDateString());
   }catch(e){st.textContent=e.message.includes("SLUG_TAKEN")?"That booking link is already taken.":e.message.includes("BUSINESS_ALREADY_EXISTS")?"This account already has a business.":"Check the fields and try again.";}finally{button.disabled=false;}
  };
 }
@@ -1886,7 +1886,7 @@ function liveSubscriptionPanel(){
  if(ownerDemoMode||!ownerSubscription)return "";
  const x=ownerSubscription, days=Math.max(0,Number(x.days_left??x.trial_days_remaining??0)), trial=x.status==="trialing";
  const label=trial?(days+" DAYS LEFT"):(String(x.status||"").toUpperCase());
- return '<section class="pilot-ready"><small>NELAVUDARI PRO · SUBSCRIPTION</small><h3>'+escLive(label)+'</h3><p>'+(trial?'Your full 14-day trial is active. No card is required during the trial.':'Subscription status: '+escLive(x.status))+
+ return '<section class="pilot-ready"><small>NELAVUDARI PRO · SUBSCRIPTION</small><h3>'+escLive(label)+'</h3><p>'+(trial?'Your trial is active. No card is required during the trial.':'Subscription status: '+escLive(x.status))+
  '</p><div class="detail-grid"><div><small>PLAN</small><b>NELAVUDARI Pro</b></div><div><small>PRICE</small><b>Proposed £19 / £39 · billing disabled</b></div><div><small>BOOKING COMMISSION</small><b>€0</b></div><div><small>SETUP</small><b>€0</b></div></div>'+
  (trial&&days===0?'<p><b>Trial ended.</b> Connect billing to continue live owner operations.</p>':'')+'</section>';
 }
@@ -2084,7 +2084,7 @@ async function openGuestBookingManager(){
   openDrawer('<span class="drawer-kicker">NELAVUDARI · BOOKING</span><h2>'+escLive(x.service_name)+'</h2><p>'+escLive(x.business_name)+' · '+escLive(x.staff_name)+'</p><div class="drawer-section"><div class="detail-grid"><div><small>DATE</small><b>'+date+'</b></div><div><small>TIME</small><b>'+time+'</b></div><div><small>STATUS</small><b>'+escLive(x.status)+'</b></div><div><small>POLICY</small><b>'+x.cancellation_window_hours+'h</b></div></div></div><label>New date<input id="guestManageDate" type="date"></label><button class="secondary" data-action="guest-load-slots">Find times</button><div id="guestManageSlots" class="slot-grid"></div><button class="danger" data-action="guest-self-cancel">Cancel booking</button>');
   $('[data-action="guest-self-cancel"]').disabled=!x.can_cancel;
   $('[data-action="guest-load-slots"]').disabled=!x.can_cancel;
-  const field=$('#guestManageDate');field.value=formatDateTimeLocalInZone(x.starts_at,x.timezone).slice(0,10);field.min=formatDateTimeLocalInZone(new Date().toISOString(),x.timezone).slice(0,10);
+  void guestRights(token,x);const field=$('#guestManageDate');field.value=formatDateTimeLocalInZone(x.starts_at,x.timezone).slice(0,10);field.min=formatDateTimeLocalInZone(new Date().toISOString(),x.timezone).slice(0,10);
  }catch(e){toast("Could not open booking","The management link may no longer be valid.");}
 }
 async function loadGuestManageSlots(){
@@ -2284,6 +2284,71 @@ function bindPlanningPanel(){
  };
  panel.oninput=update;update();
 }
+async function renderOperations(host,kind,items,active,reload){
+ const status=host.querySelector('[role=status]');
+ let data;
+ try{data=await ownerRpc('owner_operations',{p:{}});if(data.business!==ownerDashboardData?.business.id)throw Error();}
+ catch{if(active()&&host.isConnected)status.textContent='Operations unavailable. Check access and database version.';return;}
+ if(!active()||!host.isConnected)return;
+ const opts=rows=>rows.map(r=>'<option value="'+escLive(r.id)+'">'+escLive(r.name||r.label)+'</option>').join('');
+ const local=d=>escLive(new Date(d).toLocaleString('en-GB',{timeZone:data.zone}));
+ const send=(op,label)=>'<button type="submit" class="secondary" value="'+op+'">'+label+'</button>';
+ const select=(label,key,rows)=>'<label>'+label+'<select required name="'+key+'">'+opts(rows)+'</select></label>';
+ const sites=items.filter(x=>x.kind==='locations'),stock=items.filter(x=>x.kind==='inventory');
+ let html='';
+ if(kind==='locations'){
+  html='<h3>Site calendar · '+escLive(data.zone)+'</h3><p>Shifts assign whole appointments. Unassigned hours remain at the main salon.</p>';
+  if(data.owner&&sites.length&&data.staff.length)html+='<form>'+select('Location','id',sites)+select('Team member','staff',data.staff)+'<label>Starts<input name="start" type="datetime-local" required></label><label>Ends<input name="end" type="datetime-local" required></label>'+send('shift','Schedule shift')+'</form>';
+  html+='<label>Show location<select id="calendarSite"><option value="">All sites</option>'+opts(sites)+'</select></label>'+
+   data.shifts.map(h=>'<div data-shift-site="'+escLive(h.site)+'"><h4>'+escLive(h.label)+' · '+escLive(h.display_name)+'</h4><p>'+local(h.begins)+' – '+local(h.finishes)+'</p>'+
+   h.slots.map(x=>'<p>'+local(x.start)+' – '+local(x.end)+' · '+escLive(x.status)+'</p>').join('')+
+   (data.owner&&!h.slots.length&&new Date(h.begins)>new Date()?'<form><input type="hidden" name="id" value="'+escLive(h.id)+'">'+send('remove','Remove shift')+'</form>':'')+'</div>').join('');
+ }else{
+  html='<h3>Suppliers and materials</h3>'+(data.owner?'<form><label>Supplier name<input name="name" maxlength="80" required></label>'+send('supplier','Add supplier')+'</form>':'');
+  if(stock.length){
+   const fields=select('Material','id',stock.map(r=>({...r,label:r.label+' · '+(sites.find(s=>s.id===r.location)?.label||'Main salon')})))+'<label>Units<input required type="number" step="1" min="1" max="1000000000" name="quantity"></label>';
+   if(data.vendors.length)html+='<form>'+fields+select('Supplier','vendor',data.vendors)+send('receive','Receive stock')+'</form>';
+   html+='<form>'+fields+'<label>Completed booking reference<input required name="booking" maxlength="36"></label>'+send('consume','Record consumption')+'</form>';
+  }
+  html+='<h3>Latest movements</h3>'+data.movements.map(x=>'<p>'+local(x.created)+' · '+escLive(x.label)+' · '+escLive(x.kind)+' '+escLive(x.vendor||'')+' · '+Number(x.delta)+' → '+Number(x.balance)+'</p>').join('');
+ }
+ host.insertAdjacentHTML('beforeend',html);status.textContent='';
+ const filter=host.querySelector('#calendarSite');
+ if(filter)filter.onchange=()=>host.querySelectorAll('[data-shift-site]').forEach(el=>el.hidden=!!filter.value&&el.dataset.shiftSite!==filter.value);
+ let saving=false;
+ host.onsubmit=async e=>{
+  e.preventDefault();if(!active()||saving)return;
+  const p=Object.fromEntries(new FormData(e.target));p.op=e.submitter?.value||e.target.querySelector('button').value;
+  p.version=stock.find(r=>r.id===p.id)?.version;
+  saving=true;status.textContent='Saving…';
+  try{await ownerRpc('owner_operations',{p});if(active()&&host.isConnected)await reload();}
+  catch{status.textContent='Not confirmed. Check availability, permissions, stock and booking reference. Reload before retrying.';}
+  finally{saving=false;}
+ };
+}
+async function guestRights(token,booking){
+ const parent=$('#guestManageDate')?.parentElement?.parentElement;
+ if(!parent)return;
+ let rights;
+ try{rights=await supabaseRpc('booking_rights',{p_token:token});}catch{return;}
+ if(!parent.isConnected||state.guestManageToken!==token)return;
+ if(rights?.strict&&!booking.within_policy){
+  const cancel=parent.querySelector('[data-action="guest-self-cancel"]');if(cancel){cancel.disabled=true;cancel.textContent='Cancellation window closed · Contact salon';}
+ }
+ if(!rights?.withdrawal&&!rights?.received)return;
+ const box=document.createElement('section');parent.append(box);
+ const receipt=x=>{box.textContent='Eingang / Received · '+x.received+' · '+booking.booking_id+' · Electronic acknowledgement pending. Contact the salon if missing.';};
+ if(rights.received)return receipt(rights);
+ box.innerHTML='<button class="secondary" type="button">Vertrag widerrufen / Withdraw from contract</button>';
+ box.querySelector('button').onclick=()=>{
+  box.innerHTML='<form><h3>Vertrag widerrufen</h3><p>'+escLive(booking.booking_id)+'</p><label>Name<input name="name" required minlength="2" maxlength="120"></label><label>E-Mail für Bestätigung<input type="email" name="email" required maxlength="254"></label><button class="primary" type="submit">Widerruf bestätigen</button><p role="status"></p></form>';
+  box.querySelector('form').onsubmit=async e=>{
+   e.preventDefault();const f=e.target,b=f.querySelector('button');if(b.disabled)return;b.disabled=true;
+   try{const x=await supabaseRpc('booking_rights',{p_token:token,p_name:f.elements.namedItem('name').value,p_email:f.elements.namedItem('email').value,p_confirm:true});if(!x?.received)throw Error();receipt(x);}
+   catch{b.disabled=false;f.querySelector('[role=status]').textContent='Eingang nicht bestätigt. Bitte Salon kontaktieren.';}
+  };
+ };
+}
 function savedPanel(){
  return '<section class="panel saved-plans"><h2>Workspace records</h2><p role="status">Loading…</p><div class="saved-body"></div></section>';
 }
@@ -2343,13 +2408,17 @@ async function bindSavedPanel(){
   const unitA=kind==='goals'?100:1,unitB=kind==='inventory'?1:100;
   const siteName=r=>sites.find(s=>s.id===r.location)?.label||'Current salon';
   const known=KavelyqProduct.insights(ownerDashboardData.bookings||[],ownerCrm||[]).bookedCents;
-  const describe=r=>kind==='locations'?'Planning location':kind==='inventory'?r.amount+' on hand · target '+r.target+' · order '+Math.max(0,r.target-r.amount):
+  const describe=r=>kind==='locations'?'Salon location':kind==='inventory'?r.amount+' on hand · target '+r.target+' · order '+Math.max(0,r.target-r.amount):
    kind==='goals'?'Target '+money(r.amount/100)+' · remaining '+money(Math.max(0,r.amount-known)/100)+' · appointments needed '+Math.ceil(Math.max(0,r.amount-known)/r.target):r.amount+' appointments · '+money(r.amount*r.target/100);
-  body.innerHTML='<p>'+(kind==='locations'?'Locations group stock and scenarios within this business. Calendars and access remain salon-wide.':'Set the values above, then save a named record. Goals use salon-wide bookings.')+'</p>'+
+  body.innerHTML='<p>'+(kind==='locations'?'Assign staff shifts below. Owner and manager access remains salon-wide.':'Set the values above, then save a named record. Goals use salon-wide bookings.')+'</p>'+
    '<label>Record name<input id="recordName" maxlength="80" autocomplete="off"></label>'+
    (['inventory','simulator'].includes(kind)?'<label>Location<select id="recordSite"><option value="">Current salon</option>'+sites.map(s=>'<option value="'+escLive(s.id)+'">'+escLive(s.label)+'</option>').join('')+'</select></label>':'')+
    button('save','Save record')+button('new','New record')+
    rows.map((r,i)=>'<article data-index="'+i+'"><h3>'+escLive(r.label)+'</h3><p>'+escLive(describe(r))+(kind==='locations'?'':' · '+escLive(siteName(r)))+'</p>'+button('edit','Edit')+button('archive','Archive')+'</article>').join('');
+  if(['locations','inventory'].includes(kind)){
+   const host=document.createElement('section');host.className='panel site-operations';host.innerHTML='<p role="status">Loading operations…</p>';
+   body.append(host);void renderOperations(host,kind,items,active,request);
+  }
   let editing=null;
   const name=body.querySelector('#recordName'),site=body.querySelector('#recordSite');
   body.onclick=e=>{
