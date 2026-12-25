@@ -7,3 +7,6 @@ for key in ['public_tables_rls','hours_are_local_time','booking_exclusion_presen
 for key in ['anonymous_table_grants','dangerous_authenticated_grants']:assert x[key]==0,key
 assert x['missing_functions']==[],x['missing_functions']
 print('PASS read-only schema preflight: required signatures, RLS, client grants, local-time type, booking exclusion and candidate migrations')
+
+# Install product scheduling after the baseline checks, in disposable Compose only.
+subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/operations.pending.sql').read_bytes(),check=True)

@@ -32,3 +32,7 @@ for _ in range(10):
 assert addresses.count('allowed@example.invalid')>=2
 assert not {'unknown@example.invalid','expired@example.invalid'}.intersection(addresses)
 print('PASS local GoTrue unknown and expired denied, invitation consumed, returning OTP delivered to local sink')
+
+sql((root/'product/intake.pending.sql').read_text())
+sql((root/'audit/isolated/product.sql').read_text())
+print('PASS product closed intake, entitlement, withdrawal replay, site conflicts, cross-tenant staff and material ledger')
