@@ -1,0 +1,87 @@
+"""Synthetic Compose only. No connection arguments, real identities or service secrets."""
+import json, os, sys, tempfile, uuid, subprocess, hashlib
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/'audit/isolated'))
+from recovery import db,query,manifest
+from age_recovery import checked,atomic_decrypt_for_drill
+ORDER=['audit/'+n+'.pending.sql' for n in ('definer-paths','owner-atomic-hours','notification-adapter','workspace','erasure','invitations')]+['product/operations.pending.sql','product/intake.pending.sql']
+
+def verify(sql):
+    rows=sql((ROOT/'ops/infra/preflight.sql').read_text())
+    assert rows=='8|6|t|t|t|t|2|4',rows
+    check=json.loads(sql((ROOT/'audit/release-preflight.sql').read_text()))
+    assert not check['missing_functions']
+    assert all(v is True or (type(v)==int and v==0) for k,v in check.items() if k!='missing_functions')
+    for role in ['anon','authenticated']:
+        assert sql(f"""select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
+          where n.nspname='kavelyq_private' and c.relkind='r' and
+          (not c.relrowsecurity or has_table_privilege('{role}',c.oid,'select,insert,update,delete,truncate,references,trigger'))""")=='0'
+        assert sql(f"""select count(*) from pg_proc where pronamespace='kavelyq_private'::regnamespace
+         and proname in ('inventory_history','shift_boundary','pilot_duration','intake_check','erase_notice','consume_pilot_invitation')
+         and has_function_privilege('{role}',oid,'execute')""")=='0'
+
+def main():
+    if not __debug__ or len(sys.argv)!=1: raise RuntimeError('invalid drill mode')
+    os.umask(0o077)
+    owned=set()
+    def fresh():
+        name='qa_cutover_'+uuid.uuid4().hex
+        db(['createdb','-U','postgres',name]);owned.add(name)
+        return name
+    def restore(binary):
+        name=fresh()
+        db(['pg_restore','-U','postgres','-d',name,'--exit-on-error','--single-transaction','--clean','--if-exists'],input=binary)
+        return name
+    def dump(name):
+        return db(['pg_dump','-U','postgres','-Fc',name])
+    def execute(name,text):
+        assert name in owned
+        return db(['psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',name],input=text.encode()).decode().strip()
+    try:
+        with tempfile.TemporaryDirectory() as work:
+            folder=Path(work)
+            identities=[folder/str(j) for j in range(2)]
+            for key in identities: checked(['age-keygen','-o',str(key)])
+            snapshots={}
+            target=restore(dump('postgres'))
+            for step in range(9):
+                if step:
+                    path=ROOT/ORDER[step-1]
+                    if step==8:
+                        # Simulate transaction failure AFTER DDL; require clean rollback.
+                        raw=path.read_text().rstrip()
+                        assert raw.endswith('commit;')
+                        try: execute(target,raw[:-7]+'select 1/0; commit;')
+                        except subprocess.CalledProcessError as e: assert b'division by zero' in e.stderr
+                        else: raise AssertionError('failure expected')
+                        assert execute(target,"select to_regclass('kavelyq_private.pilot_terms') is null")=='t'
+                    execute(target,path.read_text())
+                if step not in (0,6,8): continue
+                key=identities[int(step==8)]
+                recipient=checked(['age-keygen','-y',str(key)]).decode().strip()
+                enc=folder/f'{step}.age'
+                raw=dump(target)
+                subprocess.run(['age','-r',recipient,'-o',str(enc)],input=raw,check=True,stderr=subprocess.PIPE)
+                snapshots[step]=(enc,key,hashlib.sha256(enc.read_bytes()).digest(),manifest(target))
+                if step==8: verify(lambda text:execute(target,text))
+            for step in [8,6,0]:
+                enc,key,pin,before=snapshots[step]
+                out=folder/f'{step}.dump'
+                bad=folder/'truncated'
+                bad.write_bytes(enc.read_bytes()[:-10])
+                assert not atomic_decrypt_for_drill(key,bad,out) and not out.exists()
+                other=identities[1-identities.index(key)]
+                assert not atomic_decrypt_for_drill(other,enc,out) and not out.exists()
+                assert hashlib.sha256(enc.read_bytes()).digest()==pin
+                assert atomic_decrypt_for_drill(key,enc,out)
+                restored=restore(out.read_bytes());out.unlink()
+                assert manifest(restored)==before
+                if step==8: verify(lambda text:execute(restored,text))
+                assert execute(restored,"select to_regclass('kavelyq_private.pilot_terms') is not null")==('t' if step==8 else 'f')
+                assert execute(restored,"select to_regclass('kavelyq_private.pilot_invitations') is not null")==('t' if step>=6 else 'f')
+                print('PASS fresh restore stage',step,'tables',len(before['tables']),flush=True)
+            print('PASS 8 ordered commits, interrupted DDL, 3 encrypted checkpoints, 2 synthetic recipients, reverse recovery')
+    finally:
+        for name in owned: db(['dropdb','-U','postgres',name])
+if __name__=='__main__': main()

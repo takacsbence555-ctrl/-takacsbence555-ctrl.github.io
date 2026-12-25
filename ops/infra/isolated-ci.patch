@@ -1,0 +1,26 @@
+--- a/.github/workflows/isolated.yml
++++ b/.github/workflows/isolated.yml
+@@ -33,11 +33,14 @@
+           docker compose -f audit/isolated/compose.yml up -d rest
+           python3 audit/isolated/wait.py http://127.0.0.1:3000/
+       - name: Read-only schema release preflight
++        id: baseline
+         run: python3 audit/isolated/preflight.py
+       - name: Run desktop and mobile signed-owner journeys
+         run: |
+           docker run --rm --ipc=host --network=host -v "$PWD:/work" -w /work/audit/browser mcr.microsoft.com/playwright:v1.64.1-noble bash -c 'npm ci --ignore-scripts --omit=optional && npx playwright test --config owner.config.cjs'
+       - name: Test server-side invitations against local Auth and Mailpit
++        id: invitation
++        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
+         run: python3 audit/isolated/invitation.py
+       - name: Business-local hours and DST database regression
+         if: ${{ !cancelled() && steps.infrastructure.outcome == 'success' }}
+@@ -50,7 +53,7 @@
+         if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+         run: python3 audit/isolated/age_recovery.py
+       - name: Backup and restore only disposable CI data
+-        if: ${{ !cancelled() && steps.age.outcome == 'success' }}
++        if: ${{ !cancelled() && steps.age.outcome == 'success' && steps.invitation.outcome == 'success' }}
+         run: python3 audit/isolated/recovery.py
+       - name: Transactional provider contract and durable webhook integration
+         if: ${{ !cancelled() && steps.infrastructure.outcome == 'success' }}

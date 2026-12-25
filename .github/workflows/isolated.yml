@@ -1,7 +1,7 @@
 name: Isolated owner and recovery
 on:
   push:
-    branches: [release/final-20261015]
+    branches: [release/final-20261015, infra/pilot-readiness-20261225]
   pull_request:
 permissions:
   contents: read
@@ -26,6 +26,9 @@ jobs:
         id: infrastructure
         run: |
           docker compose -f audit/isolated/compose.yml exec -T db psql -U postgres -v ON_ERROR_STOP=1 < audit/isolated/schema.sql
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age
+          sha256sum -c ops/infra/migrations.sha256
+          python3 -B ops/infra/rehearse.py
           python3 audit/isolated/migrations.py
           docker compose -f audit/isolated/compose.yml exec -T db psql -U postgres -v ON_ERROR_STOP=1 < audit/owner-atomic-hours.pending.sql
           docker compose -f audit/isolated/compose.yml exec -T db psql -U postgres -v ON_ERROR_STOP=1 < audit/notification-adapter.pending.sql
@@ -33,11 +36,14 @@ jobs:
           docker compose -f audit/isolated/compose.yml up -d rest
           python3 audit/isolated/wait.py http://127.0.0.1:3000/
       - name: Read-only schema release preflight
+        id: baseline
         run: python3 audit/isolated/preflight.py
       - name: Run desktop and mobile signed-owner journeys
         run: |
           docker run --rm --ipc=host --network=host -v "$PWD:/work" -w /work/audit/browser mcr.microsoft.com/playwright:v1.64.1-noble bash -c 'npm ci --ignore-scripts --omit=optional && npx playwright test --config owner.config.cjs'
       - name: Test server-side invitations against local Auth and Mailpit
+        id: invitation
+        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
         run: python3 audit/isolated/invitation.py
       - name: Business-local hours and DST database regression
         if: ${{ !cancelled() && steps.infrastructure.outcome == 'success' }}
@@ -45,12 +51,12 @@ jobs:
       - name: Install standard age recovery tool
         id: age
         if: ${{ !cancelled() && steps.infrastructure.outcome == 'success' }}
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age
+        run: age --version
       - name: Synthetic age STREAM boundaries and protected identity recovery
         if: ${{ !cancelled() && steps.age.outcome == 'success' }}
         run: python3 audit/isolated/age_recovery.py
       - name: Backup and restore only disposable CI data
-        if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.age.outcome == 'success' && steps.invitation.outcome == 'success' }}
         run: python3 audit/isolated/recovery.py
       - name: Transactional provider contract and durable webhook integration
         if: ${{ !cancelled() && steps.infrastructure.outcome == 'success' }}

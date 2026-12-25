@@ -28,6 +28,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "infra/pilot-readiness-20261225": false,
       "release/final-20261015": false
     }
   },

@@ -1,0 +1,44 @@
+name: Private archive
+on:
+  schedule:
+    - cron: '37 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: nela-archive
+jobs:
+  archive:
+    if: github.event.repository.private && github.ref == 'refs/heads/main' && vars.ARCHIVE_ENABLED == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require reviewed image tools
+        run: |
+          set -eu
+          curl -fsS https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$RUNNER_TEMP/pg.asc"
+          test "$(gpg --show-keys --with-colons "$RUNNER_TEMP/pg.asc" | awk -F: '$1=="fpr"{print $10;exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          sudo install -m 0644 "$RUNNER_TEMP/pg.asc" /etc/apt/keyrings/nela.asc
+          echo "deb [signed-by=/etc/apt/keyrings/nela.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/nela.list
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age postgresql-client-17
+          /usr/bin/age --version
+      - name: Encrypt and verify
+        env:
+          ARCHIVE_VISIBILITY: ${{ github.event.repository.visibility }}
+          AUTHORIZATION: ${{ vars.AUTHORIZATION }}
+          PROJECT: ${{ vars.PROJECT }}
+          PGHOST: ${{ vars.PGHOST }}
+          PGUSER: ${{ vars.PGUSER }}
+          PGSSLROOTCERT: ${{ github.workspace }}/ca.crt
+          PGPASSWORD: ${{ secrets.BACKUP_DB_PASSWORD }}
+          RECIPIENT: ${{ vars.RECIPIENT }}
+          RECIPIENT_PIN: ${{ vars.RECIPIENT_PIN }}
+          FOLDER: ${{ vars.FOLDER }}
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.REFRESH_TOKEN }}
+          PULSE: ${{ secrets.PULSE }}
+        run: python3 -I ops/infra/archive.py

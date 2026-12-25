@@ -1,0 +1,12 @@
+const {required,missing}=require('./evidence.cjs');
+const {checks}=require('../../audit/external-auth.cjs');
+const assert=require('node:assert/strict');
+const flags=keys=>Object.fromEntries(keys.map(k=>[k,true]));
+const origin='https://unit-fixture.netlify.app/';
+const auth={origin,callback:origin+'?view=hq',provider:'brevo',host:'smtp-relay.brevo.com',port:587,tls:'STARTTLS',...flags(checks)};
+const ops=flags(required);
+assert.deepEqual(missing({auth,ops}),[]);
+for(const k of required)assert.deepEqual(missing({auth,ops:{...ops,[k]:false}}),[k]);
+for(const k of checks)assert.deepEqual(missing({auth:{...auth,[k]:false},ops}),[k]);
+for(const field of [{callback:origin+'*'},{tls:'none'},{token:'invalid'}])assert.throws(()=>missing({auth:{...auth,...field},ops}));
+console.log(4+required.length+checks.length,'synthetic assertions');
