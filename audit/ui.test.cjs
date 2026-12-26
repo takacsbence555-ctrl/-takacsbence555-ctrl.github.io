@@ -4,16 +4,18 @@ const html=fs.readFileSync(__dirname+'/../index.html','utf8').replace(/<script s
 const app=fs.readFileSync(__dirname+'/../app.js','utf8');
 let passed=0;
 async function test(name,fn){await fn();passed++;console.log('PASS '+name)}
-function setup(url='https://kavelyq.test/?view=booking'){
+function setup(url='https://kavelyq.test/?view=booking',sites=false){
  const errors=[],requests=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
  const dom=new JSDOM(html,{url,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:vc});const w=dom.window;
  w.scrollTo=()=>{};w.confirm=()=>true;w.fetch=async(url,opts)=>{const body=opts?.body?JSON.parse(opts.body):{},fn=url.split('/').pop();requests.push({fn,body});let result=null;
  if(url.endsWith("/auth/v1/user"))result={id:"11111111-1111-4111-8111-111111111111"};
  if(url.includes("/rest/v1/business_members?"))result=[];
- if(fn==='get_public_booking_catalog')result={business:{name:'Demo',timezone:'Europe/Vienna'},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
+ if(fn==='get_public_booking_catalog')result={business:{name:'Demo',site_booking:sites,timezone:'Europe/Vienna'},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
+ if(fn==='site_availability')result=[{time:'10:00',site:'a',label:'North'},{time:'10:00',site:'b',label:'South <b>One</b>'}];
+ if(fn==='booking_rights'&&sites)result={strict:true,withdrawal:true,received:body.p_confirm?'2026-12-26T09:30:00Z':null};
  if(fn==='get_public_availability')result=body.p_date.endsWith('04')?[]:['10:00','15:30','19:00'];
- if(fn==='create_public_booking_local_v2')result={booking_id:'test',manage_token:'11111111-1111-4111-8111-111111111111'};
- if(fn==='get_public_booking_manage')result={service_name:'Classic Cut',staff_name:'A',business_name:'Test',starts_at:'2026-10-02T08:00:00Z',timezone:'Europe/Vienna',status:'confirmed',can_cancel:true,cancellation_window_hours:24};
+ if(fn==='book_at_site'||fn==='create_public_booking_local_v2')result={booking_id:'test',manage_token:'11111111-1111-4111-8111-111111111111'};
+ if(fn==='get_public_booking_manage')result={booking_id:'contract',service_name:'Classic Cut',staff_name:'A',business_name:'Test',starts_at:'2026-10-02T08:00:00Z',timezone:'Europe/Vienna',status:'confirmed',can_cancel:true,cancellation_window_hours:24};
  if(fn==='get_public_manage_availability')result=['10:00','15:30'];
  return {ok:true,status:200,text:async()=>JSON.stringify(result)};};
  w.eval(fs.readFileSync(__dirname+'/../product-core.js','utf8'));w.eval(app+';window.__auditSetupData=(data)=>{ownerSetup=data};window.__auditGuest=()=>state.guestBooking;window.__auditDemo=()=>{ownerDemoMode=true};window.__auditOwner=()=>{ownerDemoMode=false;ownerAccessToken="audit-only";ownerDashboardData={business:{id:"audit",timezone:"Europe/Vienna"},staff:[{id:"s",display_name:"Staff"}],services:[{id:"v",name:"Cut",price_cents:1999}]}}');return {w,dom,errors,requests,q:s=>w.document.querySelector(s),qa:s=>[...w.document.querySelectorAll(s)]};
@@ -102,6 +104,23 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
    assert(x.q('.pilot-tool output').textContent.includes(expected));
   }
   x.dom.window.close();
+ });
+ await test('two sites retain distinct capacity at the same time and submit the selected site',async()=>{
+  const x=setup(undefined,true);await settle();
+  x.q('[data-service]').click();x.q('[data-barber]').click();await settle();
+  const options=x.qa('.slot-grid [data-time="10:00"]');assert.equal(options.length,2);
+  assert(!options[1].querySelector('b'));options[1].click();assert.match(x.q('#sumTime').textContent,/South/);
+  x.q('#guestName').value='Audit Guest';x.q('#guestEmail').value='audit@example.invalid';x.q('#bookingPolicyConsent').checked=true;
+  await x.w.confirmLiveBooking();await settle();
+  assert.equal(x.requests.find(r=>r.fn==='book_at_site').body.p_site,'b');
+  x.q('[data-action="manage-guest-booking"]').click();await settle();
+  const withdraw=x.qa('button').find(b=>b.textContent.includes('Vertrag widerrufen'));assert(withdraw);withdraw.click();
+  const form=x.q('input[name="email"]').form;
+  form.elements.namedItem('name').value='Test guest';form.elements.namedItem('email').value='test@example.invalid';
+  form.requestSubmit();await settle();
+  const receipt=decodeURIComponent(x.q('a[download="withdrawal.txt"]').href);
+  for(const field of ['Test guest','contract','09:30:00Z','test@example.invalid'])assert(receipt.includes(field));
+  assert(!x.requests.some(r=>r.fn==='cancel_public_booking'));x.dom.window.close();
  });
  await test('delayed intelligence cannot overwrite another drawer',async()=>{
   const x=setup();await settle();x.w.__auditOwner();

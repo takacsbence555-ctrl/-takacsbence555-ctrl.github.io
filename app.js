@@ -1344,7 +1344,7 @@ function completePlan() {
 }
 function act(a, e) {
   if (a === "start-pilot") { $("#salesEntry")?.classList.add("hidden");setView("hq");showOwnerGate("Enter your invited email to request a sign-in link.");return;}
-  if (a === "unused-pilot-preview") return openDrawer('<span class="drawer-kicker">NELAVUDARI PRO · FREE TRIAL</span><h2>14 days free. No card required.</h2><p class="muted">Use the complete NELAVUDARI Pro experience before deciding.</p><div class="drawer-section"><div class="detail-grid"><div><small>FREE TRIAL</small><b>14 days</b></div><div><small>AFTER TRIAL</small><b>Proposed £19 / £39 · billing disabled</b></div><div><small>SETUP FEE</small><b>€0</b></div><div><small>BOOKING COMMISSION</small><b>€0</b></div></div></div><p class="muted">Cancel anytime. The demo does not charge money; live billing is enabled only after payment setup is connected.</p><button class="primary" data-action="close-drawer">CONTINUE</button>');
+  if (a === "unused-pilot-preview") return openDrawer('<span class="drawer-kicker">NELAVUDARI PRO · FREE TRIAL</span><h2>14 days free. No card required.</h2><p class="muted">Use the complete NELAVUDARI Pro experience before deciding.</p><div class="drawer-section"><div class="detail-grid"><div><small>FREE TRIAL</small><b>14 days</b></div><div><small>AFTER TRIAL</small><b>No active checkout · billing disabled</b></div><div><small>SETUP FEE</small><b>€0</b></div><div><small>BOOKING COMMISSION</small><b>€0</b></div></div></div><p class="muted">Cancel anytime. The demo does not charge money; live billing is enabled only after payment setup is connected.</p><button class="primary" data-action="close-drawer">CONTINUE</button>');
   if (a === "new-appointment") return act("manual-booking", e);
   if (a === "demo-directions") return toast("Demo location", "Directions are simulated · no real address is exposed");
   if (a === "reschedule") return toast("Reschedule prepared", "DEMO: choose a new time from Calendar");
@@ -1903,10 +1903,10 @@ function openLiveSettings(){
 function liveSubscriptionPanel(){
  if(ownerDemoMode||!ownerSubscription)return "";
  const x=ownerSubscription, days=Math.max(0,Number(x.days_left??x.trial_days_remaining??0)), trial=x.status==="trialing";
- const label=trial?(days+" DAYS LEFT"):(String(x.status||"").toUpperCase());
- return '<section class="pilot-ready"><small>NELAVUDARI PRO · SUBSCRIPTION</small><h3>'+escLive(label)+'</h3><p>'+(trial?'Your trial is active. No card is required during the trial.':'Subscription status: '+escLive(x.status))+
+ const label=trial?(days>0?days+" DAYS LEFT":"Check trial status"):(String(x.status||"").toUpperCase());
+ return '<section class="pilot-ready"><small>NELAVUDARI PRO · SUBSCRIPTION</small><h3>'+escLive(label)+'</h3><p>'+(trial?(days>0?'Your trial is active. No card is required during the trial.':'Confirm the trial expiry with your administrator.'):'Subscription status: '+escLive(x.status))+
  '</p><div class="detail-grid"><div><small>PLAN</small><b>NELAVUDARI Pro</b></div><div><small>PRICE</small><b>Proposed £19 / £39 · billing disabled</b></div><div><small>BOOKING COMMISSION</small><b>€0</b></div><div><small>SETUP</small><b>€0</b></div></div>'+
- (trial&&days===0?'<p><b>Trial ended.</b> Connect billing to continue live owner operations.</p>':'')+'</section>';
+ (x.status==='expired'?'<p><b>Trial ended.</b> Contact the pilot administrator. No payment is collected.</p>':'')+'</section>';
 }
 function liveOnboardingPanel(){
  if(ownerDemoMode||!ownerOnboarding||ownerOnboarding.ready)return "";
@@ -2295,7 +2295,7 @@ function bindPlanningPanel(){
   const x=a.valueAsNumber,y=b.valueAsNumber;
   const amount=Math.round(x*100),price=Math.round(y*100);
   panel.querySelector('output').textContent=(!a.validity.valid||!b.validity.valid)?'Enter valid non-negative values.':
-   id==='inventory'?'Units to replenish: '+Math.max(0,y-x):
+   id==='inventory'?'Units to replenish: '+Number(Math.max(0,y-x).toFixed(3)):
    !price?'Enter a positive service price.':
    id==='goals'?'Additional appointments needed: '+Math.ceil(Math.max(0,amount-value)/price):
    'Additional value: '+money(x*price/100)+' · Scenario total: '+money((value+x*price)/100);
@@ -2439,10 +2439,17 @@ async function bindSavedPanel(){
  function render({items,decisions}){
   const sites=items.filter(i=>i.kind==='locations');
   if(['decisions','impact','grow','autopilot'].includes(kind)){
+   const breakdown=kind!=='impact'?'':[...new Set(decisions.map(d=>d.kind))].map(k=>{
+    const group=decisions.filter(d=>d.kind===k);
+    const approved=group.filter(d=>d.status==='approved').length;
+    const ran=group.filter(d=>d.executed).length;
+    const linked=group.filter(d=>d.value!=null);
+    return '<article><h3>'+escLive(k)+'</h3><p>'+group.length+' decisions · '+approved+' approved · '+ran+' executed · '+linked.length+' completed · '+escLive(money(linked.reduce((sum,d)=>sum+Number(d.value),0)/100))+'</p></article>';
+   }).join('');
    const measured=decisions.filter(d=>d.value!=null);
    const completed=decisions.filter(d=>d.executed).length;
    const rate=completed?(100*measured.length/completed).toFixed(1)+'%':'No executions';
-   body.innerHTML='<p>Execution to completion · '+rate+'</p><p>'+decisions.filter(d=>d.executed).length+' manually executed · '+measured.length+' linked completions · '+escLive(money(measured.reduce((sum,d)=>sum+Number(d.value),0)/100))+' recorded service value. This does not establish incremental revenue or payment.</p>'+
+   body.innerHTML=breakdown+'<p>Execution to completion · '+rate+'</p><p>'+decisions.filter(d=>d.executed).length+' manually executed · '+measured.length+' linked completions · '+escLive(money(measured.reduce((sum,d)=>sum+Number(d.value),0)/100))+' recorded service value. This does not establish incremental revenue or payment.</p>'+
     decisions.map((d,i)=>'<article data-index="'+i+'"><h3>'+escLive(d.kind)+' · '+escLive(d.subject||'Unavailable')+' · '+escLive(d.id.slice(0,8))+'</h3><p>'+escLive(d.status)+(d.executed?' · executed '+escLive(new Date(d.executed).toLocaleString()):'')+'</p>'+
     (kind==='impact'||d.status==='cancelled'?'':d.linked?'<p>Outcome recorded</p>':d.executed?
     '<label>Completed booking reference<input placeholder="Booking UUID"></label>'+button('link','Link completed booking'):
@@ -2466,7 +2473,7 @@ async function bindSavedPanel(){
   const unitA=kind==='goals'?100:1,unitB=kind==='inventory'?1:100;
   const siteName=r=>sites.find(s=>s.id===r.location)?.label||'Current salon';
   const known=KavelyqProduct.insights(ownerDashboardData.bookings||[],ownerCrm||[]).bookedCents;
-  const describe=r=>kind==='locations'?'Salon location':kind==='inventory'?r.amount+' on hand · target '+r.target+' · order '+Math.max(0,r.target-r.amount):
+  const describe=r=>kind==='locations'?'Salon location':kind==='inventory'?r.amount+' on hand · target '+r.target+' · order '+Number(Math.max(0,r.target-r.amount).toFixed(3)):
    kind==='goals'?'Target '+money(r.amount/100)+' · remaining '+money(Math.max(0,r.amount-known)/100)+' · appointments needed '+Math.ceil(Math.max(0,r.amount-known)/r.target):r.amount+' appointments · '+money(r.amount*r.target/100);
   body.innerHTML='<p>'+(kind==='locations'?'Assign staff shifts below. Owner and manager access remains salon-wide.':'Set the values above, then save a named record. Goals use salon-wide bookings.')+'</p>'+
    '<label>Record name<input id="recordName" maxlength="80" autocomplete="off"></label>'+
@@ -2568,7 +2575,7 @@ function liveWorkspace(id){
  if(id==='staff'||id==='core'||id==='settings')return head+(id==='staff'?livePerformancePanel():'')+liveSetupPanel()+liveSettingsPanel()+'<section class="panel"><h2>Migration preview</h2><p>Import authorised customer, staff or service CSV files. Preview and validate before committing. Consent is never inferred from imported data.</p><button class="secondary" id="migrationPreview">Import CSV</button><button class="secondary" id="brandingEditor">Customise booking website</button></section><section class="panel"><h2>Notification delivery</h2><p>Queued jobs are not delivery confirmations. A verified provider and explicit activation are required.</p><button class="secondary" id="deliveryStatus">Check delivery status</button></section>';
  if(id==='operator'){
  const x=KavelyqProduct.insights(d.bookings||[],ownerCrm||[]);
- return head+'<section class="panel"><h2>Business intelligence · rules-based foundation</h2><p>No AI provider is connected. These calculations use loaded booking and CRM records. They do not predict guaranteed revenue or record completed business actions.</p><div class="detail-grid"><div><small>UPCOMING BOOKINGS</small><b>'+x.upcoming+'</b></div><div><small>KNOWN BOOKED VALUE</small><b>'+escLive(money(x.bookedCents/100))+'</b></div><div><small>OVERDUE CUSTOMERS</small><b>'+x.overdue+'</b></div><div><small>CANCELLATIONS</small><b>'+x.cancelled+'</b></div></div><p>Revenue outlook: known confirmed service value only. '+x.missingPrices+' upcoming records lack price snapshots and are excluded. Assumes attended appointments at the recorded price; cancellations, discounts and refunds can reduce revenue. Confidence cannot be calibrated without complete history.</p><button class="secondary" id="intelligenceReview">Review forecast and approval queue</button><h3>Suggested actions</h3><p>Review overdue customers for rebooking, inspect cancelled times for waitlist opportunities, and verify marketing consent. Expected uplift and messaging cost are unknown; no uplift is attributed until a resulting booking is measured. Risk includes unwanted contact and discount costs.</p><button class="secondary" data-go="customers">Review customers</button><p>Customer communications remain disabled. Provider setup, applicable consent checks and explicit owner approval are required.</p></section>';
+ return head+'<section class="panel"><h2>Business intelligence · rules-based foundation</h2><p>The priority review uses rules unless a verified model response is available. These calculations use loaded booking and CRM records. They do not predict guaranteed revenue or record completed business actions.</p><div class="detail-grid"><div><small>UPCOMING BOOKINGS</small><b>'+x.upcoming+'</b></div><div><small>KNOWN BOOKED VALUE</small><b>'+escLive(money(x.bookedCents/100))+'</b></div><div><small>OVERDUE CUSTOMERS</small><b>'+x.overdue+'</b></div><div><small>CANCELLATIONS</small><b>'+x.cancelled+'</b></div></div><p>Revenue outlook: known confirmed service value only. '+x.missingPrices+' upcoming records lack price snapshots and are excluded. Assumes attended appointments at the recorded price; cancellations, discounts and refunds can reduce revenue. Confidence cannot be calibrated without complete history.</p><button class="secondary" id="intelligenceReview">Review forecast and approval queue</button><h3>Suggested actions</h3><p>Review overdue customers for rebooking, inspect cancelled times for waitlist opportunities, and verify marketing consent. Expected uplift and messaging cost are unknown; no uplift is attributed until a resulting booking is measured. Risk includes unwanted contact and discount costs.</p><button class="secondary" data-go="customers">Review customers</button><p>Customer communications remain disabled. Provider setup, applicable consent checks and explicit owner approval are required.</p></section>';
  }
  return head+'<section class="panel"><h2>'+escLive(titles[id]?.[0]||'Workspace')+'</h2><p>This capability is not connected to live data. Use the demo workspace to explore simulated examples.</p></section>';
 }

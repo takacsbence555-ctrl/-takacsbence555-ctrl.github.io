@@ -28,3 +28,7 @@ test('fixture cannot influence real decisions or transmit data',async()=>{
  assert.equal(x.data.source,'rules');assert.equal(x.data.fixture,true);
  assert.doesNotMatch(JSON.stringify(x.calls[2]),/987|sensitive|isolated-example/);
 });
+test('Netlify entrypoint fails closed without approved host and project',async()=>{
+ const {default:endpoint}=await import('../netlify/functions/owner-priority.mjs');
+ assert.equal((await endpoint(req())).status,503);
+});

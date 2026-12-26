@@ -2,7 +2,7 @@ begin;
 do $test$
 declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;
 begin
- select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.material ma where ma.business_id=m.business_id) and exists(select from public.staff_services ss where ss.staff_id=s.id and ss.service_id=d.id) and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) limit 1;
+ select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and not exists(select from kavelyq_private.test_ledger l where l.business_id=m.business_id) and (select count(*) from public.business_members mb where mb.user_id=m.user_id and mb.role in ('owner','manager'))=1 and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.material ma where ma.business_id=m.business_id) and exists(select from public.staff_services ss where ss.staff_id=s.id and ss.service_id=d.id) and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) order by m.business_id,s.id,d.id limit 1;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
  assert not has_function_privilege('anon','public.owner_operations(jsonb)','execute');
  assert not has_table_privilege('authenticated','kavelyq_private.pilot_terms','update');
@@ -72,6 +72,7 @@ begin
  payload:=jsonb_build_object('op','material','id',item,'version',4,'sku','TEST-1','unit','ml','cost',40,'vendor',v);
  perform public.owner_supply(payload);
  perform public.owner_supply(payload||'{"op":"order","quantity":1.125}'::jsonb);
+ begin perform public.owner_workspace(jsonb_build_object('op','archive','id',item,'version',4));raise exception 'orphaned';exception when raise_exception then assert sqlerrm='OPEN_ORDER';end;
  payload:=payload||jsonb_build_object('op','accept','order',public.owner_supply('{}')#>>'{materials,0,order}');
  perform public.owner_supply(payload);
  begin perform public.owner_supply(payload||'{"version":5}'::jsonb);raise exception 'duplicate';exception when raise_exception then assert sqlerrm='ORDER';end;
@@ -93,6 +94,12 @@ begin
  update public.customers set marketing_consent=true,email='qa@example.invalid',next_due_at=now()-interval '2 days' where id=cust;
  perform public.owner_simulation(true,true);
  assert exists(select from kavelyq_private.sim_queue where subject=cust and state='retry');
+ for attempt in 2..5 loop
+  update kavelyq_private.sim_queue set next_run=now() where subject=cust and state='retry';
+  perform public.owner_simulation(true,true);
+ end loop;
+ perform public.owner_simulation(true,false);
+ assert exists(select from kavelyq_private.sim_queue where subject=cust and state='failed' and attempts=5);
  update public.customers set marketing_consent=false where id=cust;
  assert not exists(select from kavelyq_private.sim_queue where subject=cust);
  update public.customers set marketing_consent=true where id=cust;

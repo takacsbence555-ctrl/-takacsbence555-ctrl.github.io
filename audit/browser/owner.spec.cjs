@@ -82,7 +82,7 @@ await workspace({op:'cancel',id:followup.id});
 expect((await workspace({})).decisions.find(row=>row.id===followup.id).status).toBe('cancelled');
 
 await page.reload();await expect(page.locator('#ownerAppShell')).toBeVisible();expect((await rpc(page,'owner_dashboard')).business.id).toBe(f.d.business.id);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
-const {default:AxeBuilder}=require('@axe-core/playwright');const accessibility=[];for(const id of ['home','calendar','customers','staff','settings','operator']){await module(page,id,info);await page.waitForLoadState('networkidle');const scan=await new AxeBuilder({page}).include('#moduleContent').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();accessibility.push(...scan.violations.map(v=>({module:id,id:v.id,targets:v.nodes.map(n=>n.target)})));}expect(accessibility,'all Owner modules accessibility').toEqual([]);
+const {default:AxeBuilder}=require('@axe-core/playwright');const accessibility=[];for(const id of tabs){await module(page,id,info);await page.waitForLoadState('networkidle');await expect(page.locator('#moduleContent [aria-busy=true]')).toHaveCount(0);const scan=await new AxeBuilder({page}).include('#moduleContent').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();accessibility.push(...scan.violations.map(v=>({module:id,id:v.id,targets:v.nodes.map(n=>n.target)})));}console.log('Scanned Owner modules',tabs.length,'accessibility findings',accessibility.length);expect(accessibility,'all Owner modules accessibility').toEqual([]);
 await module(page,'customers',info);await page.locator('#liveCustomerSearch').fill('QA Owner Visit');await press(page,'[data-crm-customer]',info);await press(page,'[data-action="crm-anonymize-confirm"]',info);await page.locator('#anonConfirm').fill('ANONYMIZE');await press(page,'[data-action="crm-anonymize-now"]',info);await expect(page.locator('#drawer')).toBeHidden();expect((await rpc(page,'owner_customer_crm')).some(x=>x.id===c.id)).toBe(false);
 });
 test('real signed identities cannot read or modify another business',async({page,browser},info)=>{const a=await onboard(page,info,'barber','a');const context=await browser.newContext({...info.project.use});const other=await context.newPage();try{const b=await onboard(other,info,'beauty','b');const site=await rpc(other,'owner_workspace',{p:{op:'save',kind:'locations',label:'Private location',amount:0,target:0}});
@@ -226,6 +226,7 @@ test('site calendar and stock receipts use the signed salon',async({page},info)=
    await panel.getByLabel('Units on completion').fill('0.125');
    await press(page,panel.getByRole('button',{name:'Save recipe'}),info);
    await expect(panel).toContainText('0.125 pcs');
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
   }
  }
 });
