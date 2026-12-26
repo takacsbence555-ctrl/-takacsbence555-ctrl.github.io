@@ -264,3 +264,15 @@ test('owner sandbox documents and simulation stay separated from production acti
  await expect(page.locator('#testLedger a[download]')).toHaveCount(5);
  await expect(page.locator('#ledgerStatus')).toHaveText('No live transaction.');
 });
+test('owner desk · location equipment and private analysis',async({page},info)=>{
+ await onboard(page,info,'barber','desk');
+ for(const [id,op,key,value] of [['locations','resource','label','Suite 1'],['operator','analyse','question','Review my inventory']]){
+  await module(page,id,info);await press(page,'#deskOpen',info);
+  const target='#salonDesk [data-op="'+op+'"]';
+  await page.locator(target+' input[name="'+key+'"]').fill(value);
+  await press(page,target+' button',info);
+  await expect(page.locator('#deskMessage')).toContainText('Recorded');
+  if(id==='operator')await expect(page.locator('#salonDesk')).toContainText('Materials below target');
+  await close(page);
+ }
+});

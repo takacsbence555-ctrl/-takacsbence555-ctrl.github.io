@@ -63,6 +63,7 @@ begin
  if new.status<>'cancelled' or old.status not in ('confirmed','pending') or new.starts_at<=now() then return new;end if;
  perform pg_advisory_xact_lock(hashtextextended(new.business_id::text,0));
  select timezone into tz from public.businesses where id=new.business_id;
+ if to_regclass('kavelyq_private.pilot_terms') is null then return new;end if;
  if not exists(select from kavelyq_private.pilot_terms where business_id=new.business_id and intake='reservation' and waitlist and valid_until>now()) then return new;end if;
  select x.id into w from public.waitlist_requests x where x.business_id=new.business_id and x.status='waiting' and x.contact_permission and x.service_id=new.service_id
  and (x.staff_id is null or x.staff_id=new.staff_id) and (new.starts_at at time zone tz)::date between x.date_from and x.date_to
@@ -230,3 +231,4 @@ grant execute on function public.waitlist_offer(uuid,uuid) to authenticated;
 grant execute on function public.waitlist_offer(uuid,uuid) to anon;
 notify pgrst,'reload schema';
 commit;
+

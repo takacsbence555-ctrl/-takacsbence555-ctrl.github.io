@@ -4208,3 +4208,4 @@ button {
 .site-operations form{padding-block:.75rem}
 :is(#testLedger,#simQueue,.site-operations) :is(button,a,select,input):focus-visible,#reviewPriority:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 @media(max-width:480px){.site-operations :is(input,select),#testLedger select{box-sizing:border-box;min-width:0;font-size:16px;width:100%}.site-operations button{max-width:calc(100% - 8px)}}
+#salonDesk{overflow-wrap:anywhere}#salonDesk form,#salonDesk article{display:grid;gap:12px;padding:16px 0;border-bottom:1px solid currentColor;grid-template-columns:minmax(0,1fr)}#salonDesk label{display:grid;gap:6px;min-width:0}#salonDesk :is(input,select,button),#deskOpen{box-sizing:border-box;min-height:44px;width:100%;max-width:100%;white-space:normal}#salonDesk select[multiple]{height:auto}#deskOpen{margin:12px 0}

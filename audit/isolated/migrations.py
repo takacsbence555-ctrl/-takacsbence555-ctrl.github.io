@@ -102,6 +102,12 @@ assert clone("select not has_function_privilege('authenticated','kavelyq_private
 eleven=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
 clone((ROOT/'product/salon.pending.sql').read_text())
 assert clone("select not has_function_privilege('anon','public.salon_desk(jsonb)','execute') and has_function_privilege('authenticated','public.salon_desk(jsonb)','execute')")=='t'
+twelve=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+clone((ROOT/'product/business.pending.sql').read_text())
+assert clone("select not has_function_privilege('anon','public.business_tools(jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.operator_history','select')")=='t'
+fresh(twelve)
+assert clone("select to_regclass('kavelyq_private.benefit') is null and to_regclass('kavelyq_private.lot') is not null")=='t'
+print('PASS business rollback to checkpoint 12')
 fresh(eleven)
 assert clone("select to_regclass('kavelyq_private.lot') is null and to_regprocedure('kavelyq_private.protect_stock()') is not null")=='t'
 print('PASS salon rollback to checkpoint 11')
@@ -122,3 +128,4 @@ assert clone(absent)=='t' and clone(preflight)==baseline and fingerprint()==befo
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
 sql((ROOT/paths[0]).read_text())
 sql((ROOT/paths[4]).read_text())
+
