@@ -229,3 +229,37 @@ test('site calendar and stock receipts use the signed salon',async({page},info)=
   }
  }
 });
+
+test('owner sandbox documents and simulation stay separated from production actions',async({page},info)=>{
+ await onboard(page,info,'barber','simulation');
+ const {handle}=await import('../../server/owner-priority.mjs');
+ await page.route('**/api/owner-priority',async route=>{
+  const auth=route.request().headers().authorization;
+  const response=await handle(new Request(route.request().url(),{method:'POST',headers:{Authorization:auth}}),
+   {NELA_SUPABASE_URL:'https://'+ 'b'.repeat(20)+'.supabase.co',NELA_PUBLISHABLE_KEY:'fixture'},(url,options)=>{
+   if(url.endsWith('/auth/v1/user'))return fetch('http://127.0.0.1:9999/user',options);
+   if(url.endsWith('/rest/v1/rpc/owner_priority'))return fetch('http://127.0.0.1:3000/rpc/owner_priority',options);
+   throw Error('External call forbidden');
+  });
+  await route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
+ });
+ await module(page,'autopilot',info);
+ await press(page,'#intelligenceReview',info);
+ await press(page,'#reviewPriority',info);
+ await expect(page.locator('#priorityResult')).toContainText('Rules ·');
+ await page.evaluate(()=>closeDrawer());
+ await press(page,'[data-task="due"]',info);
+ await expect(page.locator('#simQueue [role=status]')).toHaveText('No scheduled simulations.');
+ await module(page,'money',info);
+ await press(page,'#openSandbox',info);
+ const click=async op=>{await press(page,'#testLedger [data-sim="'+op+'"]',info);};
+ await click('start');
+ await click('fail');
+ await expect(page.locator('#testLedger')).toContainText('past_due');
+ await click('settle');
+ await expect(page.locator('#testLedger')).toContainText('Test access yes');
+ await click('cancel');
+ await click('resume');
+ await expect(page.locator('#testLedger a[download]')).toHaveCount(5);
+ await expect(page.locator('#ledgerStatus')).toHaveText('No live transaction.');
+});

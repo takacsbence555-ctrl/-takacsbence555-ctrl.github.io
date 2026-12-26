@@ -2377,6 +2377,9 @@ async function renderOperations(host,kind,items,active,reload){
   finally{saving=false;}
  };
 }
+function withdrawalText(r){
+ return ['Eingangsbestätigung / Withdrawal receipt','Hiermit widerrufe ich den Vertrag. / I withdraw from the contract.', 'Name: '+r.name,'Vertrag / Contract: '+r.booking,'Bestätigung an / Send receipt to: '+r.email,'Eingang / Received: '+r.received].join('\n');
+}
 async function guestRights(token,booking){
  const parent=$('#guestManageDate')?.parentElement?.parentElement;
  if(!parent)return;
@@ -2388,7 +2391,7 @@ async function guestRights(token,booking){
  }
  if(!rights?.withdrawal&&!rights?.received)return;
  const box=document.createElement('section');parent.append(box);
- const receipt=x=>{const body='Vertrag widerrufen / Withdrawal submitted · '+booking.booking_id+' · Eingang / Received · '+x.received;
+ const receipt=x=>{const body=x.name?withdrawalText(x):'Vertrag widerrufen / Withdrawal submitted · '+booking.booking_id+' · Eingang / Received · '+x.received;
  box.textContent=body+' · Electronic acknowledgement pending. Contact the salon if missing. ';
  const link=document.createElement('a');link.textContent='Beleg speichern / Save receipt';link.download='withdrawal.txt';link.href='data:text/plain;charset=utf-8,'+encodeURIComponent(body);box.append(link);};
  if(rights.received)return receipt(rights);
@@ -2397,7 +2400,7 @@ async function guestRights(token,booking){
   box.innerHTML='<form><h3>Vertrag widerrufen</h3><p>'+escLive(booking.booking_id)+'</p><label>Name<input name="name" required minlength="2" maxlength="120"></label><label>E-Mail für Bestätigung<input type="email" name="email" required maxlength="254"></label><button class="primary" type="submit">Widerruf bestätigen</button><p role="status"></p></form>';
   box.querySelector('form').onsubmit=async e=>{
    e.preventDefault();const f=e.target,b=f.querySelector('button');if(b.disabled)return;b.disabled=true;
-   try{const x=await supabaseRpc('booking_rights',{p_token:token,p_name:f.elements.namedItem('name').value,p_email:f.elements.namedItem('email').value,p_confirm:true});if(!x?.received)throw Error();receipt(x);}
+   try{const x=await supabaseRpc('booking_rights',{p_token:token,p_name:f.elements.namedItem('name').value,p_email:f.elements.namedItem('email').value,p_confirm:true});if(!x?.received)throw Error();receipt({...x,name:f.elements.namedItem("name").value,email:f.elements.namedItem("email").value,booking:booking.booking_id});}
    catch{b.disabled=false;f.querySelector('[role=status]').textContent='Eingang nicht bestätigt. Bitte Salon kontaktieren.';}
   };
  };
@@ -2492,6 +2495,57 @@ async function bindSavedPanel(){
  }
  await request();
 }
+function sandboxPanel(){
+ return '<section class="panel"><h2>Subscription sandbox</h2><p>Simulated EUR amounts. No tax invoice, payment or change to salon access.</p><button id="openSandbox" class="secondary">Review test subscription</button></section>';
+}
+async function inspectSandbox(){
+ const epoch=ownerSessionEpoch,business=ownerDashboardData?.business.id;
+ openDrawer('<h2>Subscription sandbox</h2><section id="testLedger"></section><p role="status" id="ledgerStatus"></p>');
+ const box=$('#testLedger'),status=$('#ledgerStatus');
+ const active=()=>epoch===ownerSessionEpoch&&box.isConnected&&business===ownerDashboardData?.business.id;
+ let busy=false;
+ async function load(p={}){
+  if(busy||!active())return;
+  busy=true;status.textContent='Checking…';
+  try{
+   if(p.op)await ownerRpc('owner_sandbox',{p});
+   if(!active())return;
+   const d=await ownerRpc('owner_sandbox',{p:{}});
+   if(!active()||d.business!==business||!d.sandbox)throw Error();
+   const action=(op,title)=>'<button type="button" class="secondary" data-sim="'+op+'">'+title+'</button>';
+   const latest=d.documents[0],expired=latest&&Date.parse(latest.through_date)<=Date.now();
+   const plans=d.plans.filter(x=>x.code!==latest?.code||d.state!=='active');
+   const choices='<label>Test plan<select id="simPlan">'+plans.map(x=>'<option value="'+escLive(x.code)+'">'+escLive(x.code)+' · EUR '+(x.monthly_cents/100).toFixed(2)+' · '+x.sites+' sites · '+x.seats+' seats</option>').join('')+'</select></label>';
+   box.innerHTML='<p>Simulation only · '+escLive(d.state)+' · Test access '+(d.entitled?'yes':'no')+'</p>'+
+    (['none','closed'].includes(d.state)?choices+action('start','Create test subscription'):
+     d.state==='active'?(expired?action('renew','Prepare renewal'):choices+action('change','Replace plan now'))+action('cancel','End at period close'):
+     d.state==='ending'?(expired?action('close','Record expiry'):action('resume','Resume subscription')):
+     action('settle','Simulate settlement')+(d.state==='pending'?action('fail','Simulate payment failure'):'')+action('close','Close unpaid test'))+
+    '<h3>Simulation records · not invoices</h3>'+d.documents.map((x,i)=>'<p>'+escLive(x.code)+' · '+escLive(x.event)+' · EUR '+(x.cents/100).toFixed(2)+' · '+escLive(x.effective)+' <a download="simulation-'+i+'.json" href="data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify({simulation:true,currency:'EUR',record:x},null,2))+'">Save test record '+x.revision+'</a></p>').join('');
+   box.onclick=e=>{const op=e.target.dataset.sim;if(op)void load({op,revision:d.revision,code:box.querySelector('select')?.value});};
+   status.textContent='No live transaction.';
+  }catch{if(active())status.textContent='Unavailable. Check account permissions and reload before retrying.';}
+  finally{busy=false;}
+ }
+ await load();
+}
+function simulationPanel(){
+ return '<section class="panel" id="simQueue"><h2>Automation preview</h2><p>Rebooking, waitlist, reminders and withdrawal receipt checks. Simulated only, no messages sent.</p><button class="secondary" data-task="read">Check queue</button><button class="secondary" data-task="due">Simulate due jobs</button><button class="secondary" data-task="retry">Simulate temporary failure</button><p role="status"></p></section>';
+}
+function bindSimulation(){
+ const ledger=$('#openSandbox');if(ledger)ledger.onclick=inspectSandbox;
+ const box=$('#simQueue');if(!box)return;
+ let busy=false;const epoch=ownerSessionEpoch;
+ for(const action of box.querySelectorAll('[data-task]'))action.onclick=async e=>{
+  const task=e.currentTarget.dataset.task;if(!task||busy||epoch!==ownerSessionEpoch)return;
+  busy=true;const status=box.querySelector('[role=status]');status.textContent='Checking…';
+  try{
+   const d=await ownerRpc('owner_simulation',{p_run:task!=='read',p_failure:task==='retry'});
+   if(epoch!==ownerSessionEpoch||!box.isConnected||!d.simulation||d.business!==ownerDashboardData?.business.id)throw Error();
+   status.textContent=d.rows.map(r=>r.kind+' · '+r.state+' × '+r.jobs+(r.next_run?' · '+r.next_run:'')).join(' / ')||'No scheduled simulations.';
+  }catch{status.textContent='Simulation unavailable.';}finally{busy=false;}
+ };
+}
 function liveWorkspace(id){
  const d=ownerDashboardData,zone=d.business.timezone||'Europe/Vienna';
  const head='<p class="demo-chip" role="status">LIVE WORKSPACE · Database records only · No payments or customer messages sent</p>';
@@ -2501,9 +2555,9 @@ function liveWorkspace(id){
  if(id==='impact')return head+savedPanel()+livePerformancePanel()+'<p>Recorded outcomes only. No revenue is attributed to automated actions.</p>';
  if(['decisions','grow','autopilot','memory'].includes(id)){
   const copy={decisions:'Review prepared and approved decisions.',grow:'Review overdue visits and potential waitlist matches. Check consent before any outreach.',autopilot:'Manual review only. Approval records a decision without sending messages.',memory:'Open a customer record to review or edit service notes and return intervals.'};
-  return head+(id==='memory'?liveCrmPanel():savedPanel())+'<section class="panel"><h2>'+escLive(titles[id][0])+'</h2><p>'+copy[id]+'</p>'+(id==='memory'?'':'<button class="secondary" id="intelligenceReview">Review queue and saved decisions</button>')+'<button class="secondary" data-go="customers">Customer records</button></section>';
+  return head+(id==='autopilot'?simulationPanel():'')+(id==='memory'?liveCrmPanel():savedPanel())+'<section class="panel"><h2>'+escLive(titles[id][0])+'</h2><p>'+copy[id]+'</p>'+(id==='memory'?'':'<button class="secondary" id="intelligenceReview">Review queue and saved decisions</button>')+'<button class="secondary" data-go="customers">Customer records</button></section>';
  }
- if(id==='home'||id==='money')return head+liveSubscriptionPanel()+(id==='home'?liveIndustryPanel():'')+liveMetricsPanel()+liveOwnerPanel()+livePerformancePanel()+'<p>Completed appointment value is not proof of payment collection. Reports cover the records returned by the backend.</p>';
+ if(id==='home'||id==='money')return head+liveSubscriptionPanel()+(id==='home'?liveIndustryPanel():sandboxPanel())+liveMetricsPanel()+liveOwnerPanel()+livePerformancePanel()+'<p>Completed appointment value is not proof of payment collection. Reports cover the records returned by the backend.</p>';
  if(id==='calendar'){
   liveCalendarDate=liveCalendarDate||KavelyqProduct.dateInZone(new Date(),zone);
   const key=calendarRequestKey();if(liveCalendarCache.key!==key){liveCalendarCache={key,rows:null,error:null};queueMicrotask(loadLiveCalendar);}
@@ -2519,6 +2573,7 @@ function liveWorkspace(id){
  return head+'<section class="panel"><h2>'+escLive(titles[id]?.[0]||'Workspace')+'</h2><p>This capability is not connected to live data. Use the demo workspace to explore simulated examples.</p></section>';
 }
 function bindLiveWorkspace(){
+ bindSimulation();
  if(state.module==='memory')bindLiveCrm();
  bindSavedPanel();
  bindPlanningPanel();
@@ -2532,7 +2587,7 @@ function bindLiveWorkspace(){
     const rows=await ownerRpc('owner_withdrawals',{p_booking:id});
     if(epoch!==ownerSessionEpoch||!inbox.isConnected)return;
     openDrawer('<h2>Withdrawal notices</h2><p>Send the receipt separately. Recording acknowledgement does not cancel an appointment or send email.</p>'+
-      (rows.map((r,i)=>'<section><p>'+escLive(r.name)+' · '+escLive(r.email)+'</p><p>'+escLive(r.booking)+' · '+escLive(r.received)+'</p><button class="secondary" data-ack="'+i+'">Record manual acknowledgement</button></section>').join('')||'<p>No pending notices.</p>'));
+      (rows.map((r,i)=>'<section><p>'+escLive(r.name)+' · '+escLive(r.email)+'</p><p>'+escLive(r.booking)+' · '+escLive(r.received)+'</p><a download="withdrawal-receipt.txt" href="data:text/plain;charset=utf-8,'+encodeURIComponent(withdrawalText(r))+'">Save acknowledgement</a><button class="secondary" data-ack="'+i+'">Record manual acknowledgement</button></section>').join('')||'<p>No pending notices.</p>'));
     $('[data-ack]').forEach(x=>x.onclick=()=>{if(confirm('Confirm you sent the durable receipt and verified the booking.'))review(rows[x.dataset.ack].booking);});
    }catch{if(epoch===ownerSessionEpoch)toast('Notice inbox unavailable','Check owner permissions and product migration.');}
   }

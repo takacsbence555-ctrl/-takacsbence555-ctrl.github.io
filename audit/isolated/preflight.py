@@ -14,3 +14,7 @@ subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'
 # Also exercise the independent supply extension before invitation enforcement for UI onboarding.
 # The clone rehearsal installs this same file AFTER all eight, including intake.
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/commerce.pending.sql').read_bytes(),check=True)
+
+# Defer only receipt triggers until the invitation journey installs intake.
+fixture='\n'.join(line for line in (root/'product/simulation.pending.sql').read_text().splitlines() if ' on kavelyq_private.withdrawals ' not in line)
+subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=fixture.encode(),check=True)

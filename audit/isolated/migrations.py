@@ -86,7 +86,15 @@ assert clone("select count(*) from pg_proc where pronamespace='public'::regnames
 eight=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
 clone((ROOT/'product/commerce.pending.sql').read_text())
 assert clone("select to_regclass('kavelyq_private.orders') is not null")=='t'
+clone((ROOT/'product/simulation.pending.sql').read_text())
+assert clone("select to_regclass('kavelyq_private.test_ledger') is not null")=='t'
+for table in 'model_policy material orders recipe capacity test_plans test_ledger sim_queue'.split():
+    assert clone(f"""select relrowsecurity and not exists(select from unnest(array['anon','authenticated']) r where has_table_privilege(r::name,c.oid,'select,insert,update,delete,truncate,references,trigger')) from pg_class c where oid='kavelyq_private.{table}'::regclass""")=='t',table
+for fn in ['owner_priority()', 'owner_supply(jsonb)', 'owner_sandbox(jsonb)', 'owner_simulation(boolean,boolean)']:
+    assert clone(f"""select prosecdef and 'search_path=""'=any(proconfig) and has_function_privilege('authenticated',oid,'execute') and not has_function_privilege('anon',oid,'execute') from pg_proc where oid='public.{fn}'::regprocedure""")=='t',fn
+print('PASS commerce and simulation ACLs, eight new RLS tables')
 fresh(eight)
+assert clone("select to_regclass('kavelyq_private.test_ledger') is null")=='t'
 assert clone("select to_regclass('kavelyq_private.orders') is null and to_regclass('kavelyq_private.withdrawals') is not null")=='t' and json.loads(clone(preflight))==report
 print('PASS recovered eight-migration checkpoint after commerce extension')
 verify_six()
