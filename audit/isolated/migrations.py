@@ -105,6 +105,11 @@ assert clone("select not has_function_privilege('anon','public.salon_desk(jsonb)
 twelve=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
 clone((ROOT/'product/business.pending.sql').read_text())
 assert clone("select not has_function_privilege('anon','public.business_tools(jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.operator_history','select')")=='t'
+for table in 'resources offering busy visit slot_offer lot benefit redemption loyalty commission campaign audience feedback listing sandbox_sale operator_history'.split():
+    assert clone(f"""select relrowsecurity and not exists(select from unnest(array['anon','authenticated']) r where has_table_privilege(r::name,c.oid,'select,insert,update,delete,truncate,references,trigger')) from pg_class c where oid='kavelyq_private.{table}'::regclass""")=='t',table
+for fn in ['staff_capacity()', 'business_tools(jsonb)', 'salon_desk(jsonb)']:
+    assert clone(f"""select prosecdef and 'search_path=""'=any(proconfig) and has_function_privilege('authenticated',oid,'execute') and not has_function_privilege('anon',oid,'execute') from pg_proc where oid='public.{fn}'::regprocedure""")=='t',fn
+print('PASS 16 protected commercial tables and 3 restricted RPCs')
 fresh(twelve)
 assert clone("select to_regclass('kavelyq_private.benefit') is null and to_regclass('kavelyq_private.lot') is not null")=='t'
 print('PASS business rollback to checkpoint 12')

@@ -14,20 +14,20 @@ This register supersedes earlier product scope notes for the release branch only
 | T | Filter a combined week by location | salon_desk read, Calendar | drag interaction, heavy calendars |
 | T | Repeat staff shifts and cap seats | owner_supply weekly, seats | recurring exceptions |
 | T | Restrict staff to assigned sites | roster_access and staff_capacity, revoked user test | delegated editing |
-| N | Restrict services and prices by branch | offering, SQL booked cents | price changes mid-checkout |
+| N | Restrict services and prices by branch | offering, SQL booked cents | external price feeds |
 | N | Exclude room, chair and device overlaps | busy range constraint | pooled alternatives, maintenance |
 | T | Book consecutive services atomically | bundle RPC, 8 parts, owner form 3 | guest cart, multi-staff and group changes |
 | F | Add and withdraw a waitlist request | private token and consent | delivery to real device |
 | F | Hold first matching cancellation | offer_slot, waitlist_offer, single-use acceptance | outbound notice and next-candidate rotation |
 | B | Record client activity and consent | CRM journeys and suppression tests | customer account portal |
 | B | Prompt reminders and rebooking | simulation queue, retry tests | external scheduling and receipts |
-| B | Segment new, regular and due visitors | business_tools campaign and process | automatic scheduling, templates |
+| B | Segment new, regular and due visitors | business_tools campaign and process | unattended scheduling, templates |
 | B | Require approval and suppress revocations | audience trigger, isolated product.sql | delivery remains forbidden |
 | B | Attribute completed value once per visit | campaign_report, 14 days after simulated contact | no causal or net profit inference |
 | B | Moderate one verified-visit review | submit_review and opt-in salon_directory | abuse reporting and appeals |
-| T | Discover salons and start checkout | ?view=directory, exact city, 100 eligible listings | geospatial search, ranking, pagination |
+| T | Discover salons and start checkout | ?view=directory, city, name, category, displayed rating on up to 100 listings | geospatial search and pagination |
 | F | Redeem service packages and member units | benefit and redemption, optimistic versions | auto-renewal, shared plans |
-| F | Issue points and gift credit | owner-issued closed balances | automated earn, transfer, settlement |
+| F | Issue points and gift credit | automatic visit points and owner-issued balances | transfer and settlement |
 | B | Effective-dated commission and performance | 30-day completed value | payroll, splits and reversals |
 | N | Track vendors, SKU and fractional materials | owner_supply, plan receipts and consumption | cross-site cost reconciliation |
 | N | Receive partial orders, return or waste a lot | salon_desk stock movements | supplier credit notes |

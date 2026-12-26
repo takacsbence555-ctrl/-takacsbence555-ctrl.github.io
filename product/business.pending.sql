@@ -9,6 +9,28 @@ create table kavelyq_private.benefit(
 create table kavelyq_private.redemption(
  benefit uuid references kavelyq_private.benefit on delete cascade,booking uuid references public.bookings on delete cascade,
  units int not null check(units>0),created timestamptz not null default now(),primary key(benefit,booking));
+create table kavelyq_private.loyalty(
+ business_id uuid primary key references public.businesses on delete cascade,
+ points integer not null check(points between 0 and 10000),days integer not null check(days between 1 and 3650));
+alter table kavelyq_private.loyalty enable row level security;
+revoke all on kavelyq_private.loyalty from public,anon,authenticated;
+alter table kavelyq_private.benefit add column earned_for uuid unique references public.bookings on delete cascade;
+create function kavelyq_private.earn_visit() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if tg_op='UPDATE' and (new.customer_id is distinct from old.customer_id or new.status<>'completed') then
+ delete from kavelyq_private.benefit where earned_for=new.id;
+ end if;
+ if new.status='completed' and new.customer_id is not null and (tg_op='INSERT' or old.status is distinct from new.status or old.customer_id is distinct from new.customer_id) then
+ insert into kavelyq_private.benefit(business_id,customer,kind,issued,balance,expires,earned_for)
+ select p.business_id,new.customer_id,'points',p.points,p.points,(now() at time zone y.timezone)::date+p.days,new.id
+ from kavelyq_private.loyalty p join public.businesses y on y.id=p.business_id join public.customers c on c.business_id=y.id
+ where p.business_id=new.business_id and c.id=new.customer_id and c.deleted_at is null and p.points>0
+ on conflict(earned_for) do nothing;
+ end if;
+ return new;
+end $$;
+revoke all on function kavelyq_private.earn_visit() from public,anon,authenticated;
+create trigger loyalty_visit after insert or update of customer_id,status on public.bookings for each row execute function kavelyq_private.earn_visit();
 create table kavelyq_private.commission(
  staff uuid references public.staff on delete cascade,from_day date not null,bps int not null check(bps between 0 and 10000),primary key(staff,from_day));
 create table kavelyq_private.campaign(
@@ -78,7 +100,7 @@ create function kavelyq_private.campaign_report(b uuid) returns jsonb language s
  join kavelyq_private.audience a on a.customer=x.customer_id join kavelyq_private.campaign c on c.id=a.campaign
  where c.business_id=b and x.business_id=b and x.status='completed' and x.created_at>=c.processed and x.created_at<c.processed+interval '14 days'
  order by x.id,c.processed desc,c.id), stats as (
- select c.id,c.title,c.status,c.cost,c.due,count(l.id) conversions,coalesce(sum(l.price),0) gross,
+ select c.id,c.title,c.status,c.cost,c.due,c.segment,c.processed,count(l.id) conversions,coalesce(sum(l.price),0) gross,
  (select count(*) from kavelyq_private.audience where campaign=c.id) audience
  from kavelyq_private.campaign c left join linked l on l.cid=c.id where c.business_id=b group by c.id)
  select coalesce(jsonb_agg(to_jsonb(t)||jsonb_build_object('roi',case when cost>0 and status='simulated' then round(100.0*(gross-cost)/cost,2) end) order by due desc),'[]') from stats t
@@ -95,6 +117,7 @@ begin
  end if;
  if cmd='read' then
  return jsonb_build_object('business',b,
+ 'loyalty',(select to_jsonb(l) from kavelyq_private.loyalty l where business_id=b),
  'benefits',coalesce((select jsonb_agg(to_jsonb(t)) from kavelyq_private.benefit t where business_id=b and balance>0 and expires>=current_date),'[]'),
  'campaigns',kavelyq_private.campaign_report(b),
  'ratings',coalesce((select jsonb_agg(jsonb_build_object('id',id,'stars',stars,'text',note,'state',state)) from kavelyq_private.feedback where business_id=b),'[]'),
@@ -106,7 +129,9 @@ begin
  end if;
  perform pg_advisory_xact_lock(hashtextextended(b::text,0));
  if bk is not null then select * into strict x from public.bookings where business_id=b and id=bk for update;end if;
- if cmd='commission' then
+ if cmd='loyalty' then
+ insert into kavelyq_private.loyalty values(b,units,(p->>'days')::int) on conflict(business_id) do update set points=excluded.points,days=excluded.days;
+ elsif cmd='commission' then
  if not exists(select from public.staff where business_id=b and id=emp) then raise exception 'STAFF';end if;
  insert into kavelyq_private.commission values(emp,(p->>'day')::date,(p->>'bps')::int) on conflict(staff,from_day) do update set bps=excluded.bps;
  elsif cmd='issue' then
@@ -117,6 +142,7 @@ begin
  elsif cmd='redeem' then
  select * into strict credit from kavelyq_private.benefit where id=rid and business_id=b and expires>=current_date for update;
  if x.id is null or x.status<>'completed' or x.customer_id is distinct from credit.customer or (credit.service is not null and credit.service<>x.service_id)
+ or (credit.kind in ('package','membership') and (units<>1 or exists(select from kavelyq_private.redemption a join kavelyq_private.benefit t on a.benefit=t.id where a.booking=bk and t.kind in ('package','membership'))))
  or credit.version is distinct from (p->>'version')::int or units>credit.balance or (credit.kind='gift' and units+coalesce((select sum(a.units) from kavelyq_private.redemption a join kavelyq_private.benefit t on a.benefit=t.id where a.booking=bk and t.kind='gift'),0)>x.booked_price_cents) then raise exception 'REDEMPTION';end if;
  insert into kavelyq_private.redemption(benefit,booking,units) values(rid,bk,units);
  update kavelyq_private.benefit set balance=balance-units,version=version+1 where id=rid;
@@ -143,10 +169,11 @@ begin
  'capacity',(select count(*) from public.bookings where business_id=b and status='confirmed' and starts_at between now() and now()+interval '7 days'),
  'inventory',(select count(*) from kavelyq_private.plans where business_id=b and kind='inventory' and not archived and amount<target),
  'rebook',(select count(*) from public.customers where business_id=b and marketing_consent and deleted_at is null and next_due_at<now()));
- delete from kavelyq_private.operator_history where business_id=b and created<now()-interval '30 days';
+ delete from kavelyq_private.operator_history where business_id=b and (created<now()-interval '30 days' or id in (select id from kavelyq_private.operator_history where business_id=b order by created desc offset 99));
  insert into kavelyq_private.operator_history(business_id,topic,facts,actor) values(b,p->>'topic',snap,auth.uid());
  return snap;
  elsif cmd='sale' then
+ if not exists(select from public.businesses where id=b and currency='EUR') then raise exception 'EUR_ONLY';end if;
  if x.id is null or units is null or units not between 1 and 100000000 or typ is null then raise exception 'INVALID_SALE';end if;
  select count(*),coalesce(sum(cents),0) into rev,paid from kavelyq_private.sandbox_sale where booking=bk and business_id=b;
  if rev is distinct from (p->>'revision')::int then raise exception 'STALE';end if;

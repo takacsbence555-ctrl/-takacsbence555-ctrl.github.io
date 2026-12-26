@@ -104,7 +104,14 @@ begin
  select * into h from kavelyq_private.slot_offer where request=w.id and claimed is null and expires>clock_timestamp() for update;
  if not found then return '{}'::jsonb;end if;
  if not exists(select from kavelyq_private.pilot_terms where business_id=w.business_id and intake='reservation' and valid_until>now() and waitlist) then return '{}'::jsonb;end if;
- if p_accept is null then return jsonb_build_object('offer',h.id,'starts',h.starts,'expires',h.expires);end if;
+ if p_accept is null then
+ return (select jsonb_build_object('offer',h.id,'starts',h.starts,'expires',h.expires,'business',b.name,'slug',b.public_slug,
+ 'zone',b.timezone,'service',v.name,'site',l.label,'currency',b.currency,'price',coalesce(o.cents,v.price_cents))
+ from public.businesses b join public.services v on v.business_id=b.id and v.id=h.service and v.active
+ left join kavelyq_private.plans l on l.id=kavelyq_private.site_at(b.id,h.staff,h.starts)
+ left join kavelyq_private.offering o on o.business_id=b.id and o.service=v.id and o.site is not distinct from l.id
+ where b.id=w.business_id and coalesce(o.enabled,true));
+ end if;
  if h.id<>p_accept then raise exception 'OFFER_CHANGED';end if;
  select * into strict biz from public.businesses where id=w.business_id;
  local_start:=h.starts at time zone biz.timezone;

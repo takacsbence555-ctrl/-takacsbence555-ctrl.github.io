@@ -60,6 +60,8 @@ begin
  select id into foreign_item from public.staff where business_id<>b limit 1;
  assert foreign_item is not null;
  begin perform public.owner_operations(payload||jsonb_build_object('staff',foreign_item));raise exception 'foreign employee';exception when raise_exception then assert sqlerrm='INVALID_ASSIGNMENT';end;
+ begin perform public.business_tools(jsonb_build_object('op','commission','staff',foreign_item,'day',current_date,'bps',900));raise exception 'foreign commission';exception when raise_exception then assert sqlerrm='STAFF';end;
+ begin perform public.salon_desk(jsonb_build_object('op','bundle','staff',foreign_item,'customer',cust,'services',array[sv]));raise exception 'foreign bundle';exception when raise_exception then assert sqlerrm='VISIT';end;
  assert public.get_public_booking_catalog((select public_slug from public.businesses where id=b))->'business'->>'site_booking'='true';
  assert public.site_availability('nonexistent','unknown','unknown',current_date)='[]'::jsonb;
  begin perform public.owner_operations(payload||jsonb_build_object('start',(select x.starts_at at time zone y.timezone from public.bookings x join public.businesses y on x.business_id=y.id where x.id=bk),'end',(select x.ends_at at time zone y.timezone from public.bookings x join public.businesses y on x.business_id=y.id where x.id=bk)));raise exception 'moved';exception when raise_exception then assert sqlerrm='EXISTING_APPOINTMENT';end;
@@ -138,6 +140,12 @@ begin
  update public.bookings set status='cancelled' where id=(chosen->>'booking_id')::uuid;
  chosen:=public.waitlist_offer(ticket);
  assert chosen->>'offer' is not null;
+ assert chosen->>'service' is not null and chosen->>'price'='3500';
+ begin
+ update kavelyq_private.slot_offer set expires=now()-interval '1 second' where id=(chosen->>'offer')::uuid;
+ assert public.waitlist_offer(ticket,(chosen->>'offer')::uuid)='{}'::jsonb;
+ raise exception 'undo expiry';
+ exception when raise_exception then assert sqlerrm='undo expiry';end;
  assert public.waitlist_offer(ticket,(chosen->>'offer')::uuid)->>'booking_id' is not null;
  assert public.waitlist_offer(ticket)='{}'::jsonb;
  perform public.owner_supply(jsonb_build_object('op','order','id',item,'version',6,'quantity',2));
@@ -147,6 +155,10 @@ begin
  perform public.salon_desk(payload||jsonb_build_object('op','waste','version',7,'lot',public.salon_desk('{}')#>>'{stock,0,lots,0,id}','units',0.25));
  assert (public.salon_desk('{}')#>>'{stock,0,fifo}')::numeric=260;
  assert (public.salon_desk('{}')#>>'{stock,0,average}')::numeric=260;
+ perform public.salon_desk(payload||jsonb_build_object('op','return','version',8,'lot',public.salon_desk('{}')#>>'{stock,0,lots,1,id}','units',0.25));
+ perform public.salon_desk(payload||jsonb_build_object('op','count','version',9,'units',5.75));
+ assert (public.salon_desk('{}')#>>'{stock,0,fifo}')::numeric=230;
+ assert (public.salon_desk('{}')#>>'{stock,0,balance}')::numeric=5.75;
  assert public.submit_review(tok,5,'Synthetic review');
  assert not public.submit_review(tok,1,'Duplicate');
  perform public.business_tools(jsonb_build_object('op','moderate','id',public.business_tools('{}')#>>'{ratings,0,id}','state','published'));
@@ -170,6 +182,16 @@ begin
  assert public.business_tools(payload)->>'tax'='200';
  begin perform public.business_tools(payload); raise exception 'repeat';exception when raise_exception then assert sqlerrm='STALE';end;
  assert public.business_tools(payload||jsonb_build_object('kind','refund','units',600,'revision',1,'id',public.business_tools('{}')#>>'{ledger,0,id}'))->>'tax'='-100';
+ perform public.business_tools('{"op":"loyalty","units":7,"days":90}');
+ update public.bookings set status='completed' where id=dest;
+ update public.bookings set status='completed' where id=dest;
+ assert (select count(*) from kavelyq_private.benefit where earned_for=dest and balance=7)=1;
+ assert public.business_tools(payload||jsonb_build_object('kind','balance','units',2900,'revision',2))->>'gross'='2900';
+ select booking into strict dest from kavelyq_private.visit where position=2 and booking in(select id from public.bookings where business_id=b);
+ update public.bookings set status='no_show' where id=dest;
+ assert public.business_tools(payload||jsonb_build_object('kind','no_show','booking',dest))->>'gross'='1200';
+ begin perform public.business_tools(payload||jsonb_build_object('kind','no_show','booking',dest,'revision',1,'units',2400));raise exception 'overcharge';exception when raise_exception then assert sqlerrm='CHARGE_LIMIT';end;
+ assert public.business_tools('{"op":"history"}')='[]'::jsonb;
  update public.bookings set customer_id=null where id=bk;
  assert not exists(select from kavelyq_private.feedback where booking=bk);
  assert not exists(select from kavelyq_private.withdrawals where booking=bk);

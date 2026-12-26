@@ -145,5 +145,70 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   resolve({ok:true,status:200,text:async()=>JSON.stringify({bookings:[]})});
   await pending;assert.equal(x.q('#customerHistory').textContent,'Second');x.dom.window.close();
  });
+ await test('quoted public booking passes integer location cents, staff and site together',async()=>{
+  const x=setup(undefined,true);await settle();const prior=x.w.fetch;
+  x.w.fetch=async(u,o)=>{
+   if(u.endsWith('/site_availability'))return {ok:true,status:200,text:async()=>'[{"time":"10:00","site":"north","label":"North","cents":4525}]'};
+   return prior(u,o);
+  };
+  x.q('[data-service]').click();x.q('[data-barber]').click();await settle();
+  x.q('.slot-grid [data-time]').click();assert.match(x.q('#sumPrice').textContent,/45[,.]25/);
+  x.q('#guestName').value='Audit Guest';x.q('#guestEmail').value='audit@example.invalid';x.q('#bookingPolicyConsent').checked=true;
+  await x.w.confirmLiveBooking();const p=x.requests.find(r=>r.fn==='book_quoted').body;
+  assert.equal(p.p_site,'north');assert.equal(p.p_cents,4525);assert(p.p_staff_slug);x.w.close();
+ });
+ await test('directory search escapes salon and review fields, keeps the slug in one parameter',async()=>{
+  const x=setup('https://kavelyq.test/?view=directory');await settle();
+  x.w.fetch=async()=>({ok:true,status:200,text:async()=>JSON.stringify([{name:'<b>QA</b>',city:'City',public_slug:'qa&admin=true',reviews:[{stars:5,note:'<img src=x>'}]}])});
+  x.q('#salonSearch').requestSubmit();await settle();
+  assert(!x.q('#results img,#results b'));assert.match(x.q('#results').textContent,/<img/);
+  assert.equal(new URL(x.q('#results a').href).searchParams.get('salon'),'qa&admin=true');
+  x.w.close();
+ });
+ await test('private waitlist link requires confirmation and only submits the server offer',async()=>{
+  const x=setup('https://kavelyq.test/?salon=qa#withdraw_waitlist=private');await settle();
+  assert(!x.w.location.href.includes('private'));
+  const calls=[];
+  x.w.fetch=async(u,o)=>{
+   const p=JSON.parse(o.body);calls.push(p);
+   return {ok:true,status:200,text:async()=>JSON.stringify(p.p_accept?{manage_token:'issued'}:{offer:'slot',starts:'2037-01-05T10:00Z',expires:'2037-01-01T10:00Z'})};
+  };
+  await x.w.showWaitOffer('private');
+  const accept=x.q('#withdrawResult button');assert(accept.disabled);
+  x.q('#withdrawResult input').click();accept.click();await settle();
+  assert.equal(calls[1].p_accept,'slot');assert.match(x.q('#withdrawResult a').href,/#manage=issued/);
+  x.w.close();
+ });
+ await test('synthetic owner populates all dynamic commercial forms and sends only bounded operations',async()=>{
+  const x=setup();await settle();x.w.__auditOwner();
+  const item={id:'a',name:'<b>One</b>',label:'QA',version:1,remaining:2,kind:'room'};
+  const a={business:'audit',sites:[item],staff:[item],clients:[item],services:[item],resources:[item],catalog:[],visits:[],zone:'Europe/Vienna',day:'2037-01-05',stock:[{...item,lots:[item],order:{id:'b',units:3},balance:2,fifo:100,average:100}]};
+  const d={business:'audit',benefits:[{...item,kind:'points',customer:'a',balance:4,expires:'2037-01-05'}],performance:[],campaigns:[{...item,status:'draft',title:'QA'}],listing:null,ratings:[{...item,stars:3,text:'<img src=x>',state:'pending'}],memory:[],ledger:[{...item,cents:150,revision:1,booking:'b',document:{number:'TEST',net:100}}]};
+  const writes=[];
+  x.w.fetch=async(u,o)=>{
+   const p=JSON.parse(o?.body||'{}').p;
+   if(p?.op)writes.push(p);
+   return {ok:true,status:200,text:async()=>JSON.stringify(u.endsWith('/salon_desk')?a:d)};
+  };
+  for(const id of ['locations','calendar','staff','customers','settings','money','inventory','operator','grow','impact']){
+   x.w.renderModule(id);await x.w.openDesk();assert(!x.q('#salonDesk b img,#salonDesk img'));
+   const forms=x.qa('#salonDesk form');
+   assert(forms.length,id);
+   for(let j=0;j<forms.length;j++){
+    const f=x.qa('#salonDesk form')[j];
+    for(const input of f.querySelectorAll('input:not([type=hidden])')){
+     input.value=({date:'2037-01-05','datetime-local':'2037-01-05T10:00',number:'1'})[input.type]||(input.name==='question'?'Revenue for private client':'test');
+    }
+    const before=writes.length;
+    f.requestSubmit();await settle();
+    if(f.dataset.op!=='filter')assert.equal(writes.length,before+1,id+' '+f.dataset.op);
+   }
+   x.w.closeDrawer();
+  }
+  assert.equal(writes.filter(p=>p.op==='sale').length,2);
+  assert(!JSON.stringify(writes).includes('private client'));
+  assert.equal(writes.find(p=>p.op==='analyse').topic,'revenue');
+  x.w.close();
+ });
  t.dom.window.close();console.log(`${passed} tests passed`);
 })().catch(e=>{console.error(e);process.exit(1)});
