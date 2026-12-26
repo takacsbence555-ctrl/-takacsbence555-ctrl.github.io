@@ -8,8 +8,8 @@ COMMAND=['docker','compose','-f',str(ROOT/'audit/isolated/compose.yml'),'exec','
 def sql(text,check=True):
     return subprocess.run(COMMAND,input=text.encode(),stdout=subprocess.PIPE,stderr=None if check else subprocess.PIPE,check=check)
 def fingerprint():
-    return sql("select md5(string_agg(x,'|' order by x)) from (select pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'{}') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','kavelyq_private') union all select n.nspname||'.'||c.relname||c.relrowsecurity::text||coalesce(c.relacl::text,'{}') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in('public','kavelyq_private') and c.relkind='r' union all select row_to_json(p)::text from pg_policies p where schemaname in('public','kavelyq_private')) s;").stdout
-paths=['audit/definer-paths.pending.sql','audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql','audit/workspace.pending.sql','audit/erasure.pending.sql','audit/invitations.pending.sql']
+    return sql("select md5(string_agg(x,'|' order by x)) from (select pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'{}') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','kavelyq_private') union all select n.nspname||'.'||c.relname||c.relrowsecurity::text||coalesce(c.relacl::text,'{}') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in('public','kavelyq_private') and c.relkind='r' union all select pg_get_triggerdef(oid)||tgenabled::text from pg_trigger where not tgisinternal union all select row_to_json(p)::text from pg_policies p where schemaname in('public','kavelyq_private')) s;").stdout
+paths=['audit/definer-paths.pending.sql','audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql','audit/workspace.pending.sql','audit/erasure.pending.sql','audit/invitations.pending.sql','product/operations.pending.sql','product/intake.pending.sql']
 parts=[]
 for name in paths:
     text=(ROOT/name).read_text();assert text.count('begin;')>=1 and text.rstrip().endswith('commit;')
@@ -60,15 +60,36 @@ def clone(statement):
     return subprocess.check_output(COMMAND+['-d',target],input=statement.encode()).decode().strip()
 restore()
 baseline=clone(preflight)
-for name in paths:
+def fresh(archive):
+    subprocess.run(db+['dropdb','-U','postgres',target],check=True)
+    subprocess.run(db+['createdb','-U','postgres',target],check=True)
+    subprocess.run(db+['pg_restore','-U','postgres','-d',target,'--exit-on-error','--single-transaction'],input=archive,check=True)
+for name in paths[:6]:
     clone((ROOT/name).read_text())
+checkpoint=clone(preflight)
+six=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+absent="select to_regclass('kavelyq_private.site_shifts') is null and to_regclass('kavelyq_private.withdrawals') is null"
+def verify_six():
+    fresh(six)
+    assert clone(preflight)==checkpoint and clone(absent)=='t'
+verify_six()
+for name in paths[6:]:
+    clone((ROOT/name).read_text())
+for table in 'roster_access site_shifts vendors stock_log pilot_terms pilot_grants withdrawals pilot_invitations'.split():
+    assert clone(f"""select relrowsecurity and not exists(select from unnest(array['anon','authenticated']) r where has_table_privilege(r::name,c.oid,'select,insert,update,delete,truncate,references,trigger')) from pg_class c where oid='kavelyq_private.{table}'::regclass""")=='t',table
+for fn in ['staff_schedule()', 'owner_withdrawals(uuid)', 'owner_operations(jsonb)', 'booking_rights(uuid,text,text,boolean)']:
+    assert clone(f"""select prosecdef and 'search_path=""'=any(proconfig) and has_function_privilege('authenticated',oid,'execute') and has_function_privilege('anon',oid,'execute')={fn.startswith('booking_rights')} from pg_proc where oid='public.{fn}'::regprocedure""")=='t',fn
+assert clone("""select count(*) from pg_trigger where tgenabled in ('O','A') and (tgrelid,tgname) in (('public.bookings'::regclass,'pilot_intake'),('public.bookings'::regclass,'erase_notice'),('public.bookings'::regclass,'shift_boundary'),('public.waitlist_requests'::regclass,'pilot_waitlist'),('auth.users'::regclass,'nelavudari_invitation'),('kavelyq_private.plans'::regclass,'inventory_history'))""")=='6'
+print('PASS eight migrations, eight protected tables, four RPC ACLs and six triggers')
 assert json.loads(clone(preflight))==report
 assert clone("select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef and proconfig=array['search_path=public'] and has_function_privilege('authenticated',oid,'execute')")=='0'
+verify_six()
+print('PASS recovered six-migration checkpoint after eight commits')
 # Restore into a fresh database. --clean alone cannot remove new objects absent from the archive.
 subprocess.run(db+['dropdb','-U','postgres',target],check=True)
 subprocess.run(db+['createdb','-U','postgres',target],check=True)
 restore()
-assert clone(preflight)==baseline and fingerprint()==before
+assert clone(absent)=='t' and clone(preflight)==baseline and fingerprint()==before
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
 sql((ROOT/paths[0]).read_text())
-sql((ROOT/paths[-2]).read_text())
+sql((ROOT/paths[4]).read_text())

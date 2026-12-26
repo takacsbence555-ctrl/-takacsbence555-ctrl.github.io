@@ -45,6 +45,9 @@ jobs:
         id: invitation
         if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
         run: python3 audit/isolated/invitation.py
+      - name: Optional operational controls in disposable transaction
+        if: ${{ !cancelled() && steps.invitation.outcome == 'success' }}
+        run: python3 ops/infra/optional_ci.py
       - name: Business-local hours and DST database regression
         if: ${{ !cancelled() && steps.infrastructure.outcome == 'success' }}
         run: docker compose -f audit/isolated/compose.yml exec -T db psql -U postgres -v ON_ERROR_STOP=1 < audit/isolated/timezone.test.sql

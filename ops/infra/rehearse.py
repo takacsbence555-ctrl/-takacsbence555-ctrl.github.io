@@ -8,6 +8,7 @@ from age_recovery import checked,atomic_decrypt_for_drill
 ORDER=['audit/'+n+'.pending.sql' for n in ('definer-paths','owner-atomic-hours','notification-adapter','workspace','erasure','invitations')]+['product/operations.pending.sql','product/intake.pending.sql']
 
 def verify(sql):
+    sql((ROOT/'ops/infra/acl.sql').read_text())
     rows=sql((ROOT/'ops/infra/preflight.sql').read_text())
     assert rows=='8|6|t|t|t|t|2|4',rows
     check=json.loads(sql((ROOT/'audit/release-preflight.sql').read_text()))
