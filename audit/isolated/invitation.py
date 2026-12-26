@@ -34,5 +34,7 @@ assert not {'unknown@example.invalid','expired@example.invalid'}.intersection(ad
 print('PASS local GoTrue unknown and expired denied, invitation consumed, returning OTP delivered to local sink')
 
 sql((root/'product/intake.pending.sql').read_text())
+sql((root/'product/commerce.pending.sql').read_text())
 sql((root/'audit/isolated/product.sql').read_text())
 print('PASS product closed intake, entitlement, withdrawal replay, site conflicts, cross-tenant staff and material ledger')
+print('PASS priority quota, fractional purchasing, valuation, recipe and weekly roster')
