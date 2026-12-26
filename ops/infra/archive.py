@@ -80,6 +80,9 @@ def upload(env,dest,call=request):
 
 def run(env):
     require(env.get('AUTHORIZATION')=='approved-private-run:'+env['PROJECT'])
+    require(env.get('EXPORT_SCOPE')=='approved-logical-database')
+    require(env.get('RECOVERY_VERIFIED_PIN')==env['RECIPIENT_PIN'] and len(env['RECIPIENT_PIN'])==64)
+    require(env.get('PROCESSOR_REVIEW')=='approved-runner-and-store')
     require(env.get('ARCHIVE_VISIBILITY')=='private' and env.get('GITHUB_REF')=='refs/heads/main')
     pulse=env['PULSE']
     require(str(uuid.UUID(pulse))==pulse)

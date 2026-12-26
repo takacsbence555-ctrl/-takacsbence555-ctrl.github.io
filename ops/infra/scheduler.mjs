@@ -1,0 +1,77 @@
+import handlers from '../../server/notification-runtime.cjs';
+import delivery from '../../server/notifications.cjs';
+const project='https://lpnewhfsbpwyjgdpoxqj.supabase.co';
+const off=()=>new Response(null,{status:204});
+const stop=()=>{throw new Error('OPERATION_UNAVAILABLE')};
+function valid(env){
+ return env.CONTEXT==='production' && env.NETLIFY==='true' &&
+ env.URL===env.APP_ORIGIN && /^https:\/\/[a-z0-9-]+\.netlify\.app$/.test(env.APP_ORIGIN) &&
+ env.SUPABASE_URL===project && env.SUPABASE_SERVICE_ROLE_KEY?.length>=32;
+}
+function bounded(net,deadline){
+ return (url,options={})=>net(url,{...options,redirect:'error',credentials:'omit',
+  signal:options.signal?AbortSignal.any([deadline,options.signal]):deadline});
+}
+async function rpc(env,call,name){
+ const key=env.SUPABASE_SERVICE_ROLE_KEY;
+ const response=await call(project+'/rest/v1/rpc/'+name,{method:'POST',
+  headers:{apikey:key,authorization:'Bearer '+key,'content-type':'application/json'},body:'{}'});
+ if(!response.ok)stop();
+ return response.json();
+}
+function runtime(env,call){
+ return handlers.createNotificationHandlers({env,
+  queueFactory:()=>delivery.createSupabaseQueue({origin:project,serviceRoleKey:env.SUPABASE_SERVICE_ROLE_KEY,fetchImpl:call}),
+  providerFactory:()=>delivery.createResendProvider({apiKey:env.RESEND_API_KEY,fetchImpl:call})});
+}
+function pulseId(id){return /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id)}
+async function pulse(call,id,failed){
+ if(!pulseId(id))stop();
+ const r=await call('https://hc-ping.com/'+id+(failed?'/fail':''),{method:'POST',body:''});
+ if(!r.ok)stop();
+}
+export async function dispatch(env,net=fetch){
+ if(env.NELA_SCHEDULE!=='approved')return off();
+ if(!valid(env)||env.NOTIFICATIONS_ENABLED!=='true'||env.NOTIFICATIONS_PROVIDER_VERIFIED!=='true'||
+ env.NOTIFICATIONS_WEBHOOK_ENABLED!=='true'||!env.RESEND_WEBHOOK_SECRET||!env.RESEND_API_KEY||
+ !(env.NOTIFICATION_WORKER_SECRET?.length>=32))stop();
+ const call=bounded(net,AbortSignal.timeout(21000));
+ const alert=bounded(net,AbortSignal.timeout(25500));
+ const id=env.DISPATCH_PULSE;
+ if(!pulseId(id))stop();
+ try{
+  const slot=await rpc(env,call,'nela_dispatch_slot');
+  if(slot===false)return off();
+  if(slot!==true)stop();
+  const result=await runtime(env,call).worker(new Request('https://internal.invalid/worker',
+   {method:'POST',headers:{authorization:'Bearer '+env.NOTIFICATION_WORKER_SECRET}}));
+  if(!result.ok)stop();
+  const summary=await result.json();
+  if(summary.failed!==0||summary.unacknowledged!==0||summary.skipped!==0||summary.disabled!==false)stop();
+  await pulse(alert,id,false);
+  return off();
+ }catch{await pulse(alert,id,true).catch(()=>{});stop()}
+}
+export async function health(env,net=fetch){
+ if(env.NELA_HEALTH!=='approved')return off();
+ const call=bounded(net,AbortSignal.timeout(12000));
+ const alert=bounded(net,AbortSignal.timeout(19000));
+ let severity='P1';
+ try{
+  if(!valid(env))stop();
+  const data=await rpc(env,call,'nela_health');
+  if(data?.isolation===false)severity='P0';
+  if(data?.isolation!==true||data.stale!==false||data.unacknowledged!==false)stop();
+  const r=await call(env.APP_ORIGIN+'/',{cache:'no-store'});
+  if(r.status!==200||!r.headers.get('cache-control')?.includes('no-store')||
+   !r.headers.get('content-security-policy')?.includes("frame-ancestors 'none'")||
+   !r.headers.get('x-robots-tag')?.includes('noindex')||r.headers.get('referrer-policy')!=='no-referrer'||
+   !(await r.text()).includes('data-invite-only'))stop();
+  await pulse(alert,env.HEALTH_PULSE,false);
+  return off();
+ }catch{await pulse(alert,env.HEALTH_PULSE,true).catch(()=>{});throw Error(severity)}
+}
+export async function webhook(request,env,net=fetch){
+ if(!valid(env)||env.NOTIFICATIONS_WEBHOOK_ENABLED!=='true')return new Response(null,{status:503});
+ return runtime(env,bounded(net,AbortSignal.timeout(15000))).webhook(request);
+}

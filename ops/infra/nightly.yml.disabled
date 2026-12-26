@@ -29,6 +29,9 @@ jobs:
         env:
           ARCHIVE_VISIBILITY: ${{ github.event.repository.visibility }}
           AUTHORIZATION: ${{ vars.AUTHORIZATION }}
+          RECOVERY_VERIFIED_PIN: ${{ vars.RECOVERY_VERIFIED_PIN }}
+          EXPORT_SCOPE: ${{ vars.EXPORT_SCOPE }}
+          PROCESSOR_REVIEW: ${{ vars.PROCESSOR_REVIEW }}
           PROJECT: ${{ vars.PROJECT }}
           PGHOST: ${{ vars.PGHOST }}
           PGUSER: ${{ vars.PGUSER }}

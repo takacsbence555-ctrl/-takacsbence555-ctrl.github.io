@@ -1,0 +1,51 @@
+import test from 'node:test';
+import a from 'node:assert/strict';
+import {dispatch,health,webhook} from './scheduler.mjs';
+const APP_ORIGIN='https://unit-test.netlify.app';
+const env={CONTEXT:'production',NETLIFY:'true',URL:APP_ORIGIN,APP_ORIGIN,SUPABASE_URL:'https://lpnewhfsbpwyjgdpoxqj.supabase.co',
+ SUPABASE_SERVICE_ROLE_KEY:'s'.repeat(48),NELA_SCHEDULE:'approved',NELA_HEALTH:'approved',RESEND_WEBHOOK_SECRET:'dummy',RESEND_API_KEY:'fake',
+ NOTIFICATION_WORKER_SECRET:'k'.repeat(48),NOTIFICATIONS_ENABLED:'true',NOTIFICATIONS_PROVIDER_VERIFIED:'true',NOTIFICATIONS_WEBHOOK_ENABLED:'true',
+ NOTIFICATION_APPROVED_RECIPIENTS:'["qa@example.invalid"]',RESEND_FROM:'qa@example.invalid',HEALTH_PULSE:crypto.randomUUID(),DISPATCH_PULSE:crypto.randomUUID()};
+const closed=()=>{throw Error('offline')};
+const good={isolation:true,stale:false,unacknowledged:false};
+function mock(opts={}){
+ const calls=[];
+ async function net(url,config){
+  a.equal(config.redirect,'error');
+  const u=new URL(url),name=u.pathname.split('/').pop();
+  calls.push(name);
+  if(u.host==='hc-ping.com'){a.equal(config.body,'');a.equal(config.headers,undefined);return new Response('OK')}
+  if(url===APP_ORIGIN+'/')return new Response('data-invite-only',{headers:opts.bad?{}:{'Cache-Control':'no-store','Content-Security-Policy':"frame-ancestors 'none'",'X-Robots-Tag':'noindex','Referrer-Policy':'no-referrer'}});
+  a.equal(u.origin,env.SUPABASE_URL);
+  const data={nela_health:opts.health??good,nela_dispatch_slot:opts.slot??true,claim_due_email_notifications:[]};
+  if(opts.deny===name)return new Response(null,{status:403});
+  a.ok(name in data);return Response.json(data[name]);
+ }
+ return {net,calls};
+}
+test('functions load, defaults never send',async()=>{
+ for(const f of ['dispatch','health','webhook','owner-priority'])a.equal(typeof(await import('./functions/'+f+'.mjs')).default,'function');
+ for(const f of [dispatch,health])a.equal((await f({},closed)).status,204);
+ a.equal((await webhook(new Request(APP_ORIGIN),{},closed)).status,503);
+});
+test('preview, changed project and bad pulses stop before work',async()=>{
+ for(const patch of [{CONTEXT:'deploy-preview'},{SUPABASE_URL:'https://wrong.invalid'},{DISPATCH_PULSE:'bad'}]){
+ const {net,calls}=mock();await a.rejects(dispatch({...env,...patch},net));a.deepEqual(calls,[])}
+});
+test('duplicate schedule slot cannot re-claim or send success',async()=>{
+ const {net,calls}=mock({slot:false});await dispatch(env,net);a.deepEqual(calls,['nela_dispatch_slot'])
+});
+test('approved empty queue health receipt only after claim',async()=>{
+ const {net,calls}=mock();await dispatch(env,net);a.deepEqual(calls,['nela_dispatch_slot','claim_due_email_notifications',env.DISPATCH_PULSE])
+});
+test('database failure emits failure pulse only',async()=>{
+ const {net,calls}=mock({deny:'claim_due_email_notifications'});await a.rejects(dispatch(env,net));a.equal(calls.at(-1),'fail')
+});
+test('healthy metadata and page issue empty heartbeat',async()=>{
+ const {net,calls}=mock();await health(env,net);a.equal(calls.at(-1),env.HEALTH_PULSE)
+});
+test('stale mail, unconfirmed withdrawal, missing metadata and invalid headers fail',async()=>{
+ for(const cfg of [{health:{...good,stale:true}},{health:{...good,unacknowledged:true}},{health:{}},{bad:true}]){
+ const {net,calls}=mock(cfg);await a.rejects(health(env,net),/P1/);a.equal(calls.at(-1),'fail')}
+});
+test('isolation failure has priority',async()=>{const {net,calls}=mock({health:{...good,isolation:false}});await a.rejects(health(env,net),/P0/);a.equal(calls.at(-1),'fail')});

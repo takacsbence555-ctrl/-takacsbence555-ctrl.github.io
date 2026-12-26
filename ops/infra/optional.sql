@@ -36,20 +36,5 @@ create function public.nela_health() returns jsonb language sql security definer
 $$;
 revoke all on function public.nela_health(),public.nela_dispatch_slot() from public,anon,authenticated;
 grant execute on function public.nela_health(),public.nela_dispatch_slot() to service_role;
-create function public.nela_owner_advice_input() returns jsonb language plpgsql security definer set search_path='' as $$
-declare b uuid; allowed boolean;
-begin
- if auth.uid() is null or (select count(*) from public.business_members where user_id=auth.uid() and role in ('owner','manager'))<>1 then
-  raise exception 'DENIED' using errcode='42501';end if;
- select business_id into b from public.business_members where user_id=auth.uid() and role='owner';
- if b is null or kavelyq_private.business_accepts_live_operations(b) is not true then raise exception 'DENIED' using errcode='42501';end if;
- allowed:=kavelyq_private.infra_take('advice:'||b::text,10,60);
- return jsonb_build_object('allowed',allowed,
-  'overdue',exists(select from public.customers where business_id=b and deleted_at is null and next_due_at<now()),
-  'waitlist',exists(select from public.waitlist_requests where business_id=b and status='waiting' and contact_permission and date_to>=current_date),
-  'prices',exists(select from public.services where business_id=b and active and price_cents<=0));
-end $$;
-revoke all on function public.nela_owner_advice_input() from public,anon;
-grant execute on function public.nela_owner_advice_input() to authenticated;
 notify pgrst,'reload schema';
 commit;

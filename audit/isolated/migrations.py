@@ -83,6 +83,12 @@ assert clone("""select count(*) from pg_trigger where tgenabled in ('O','A') and
 print('PASS eight migrations, eight protected tables, four RPC ACLs and six triggers')
 assert json.loads(clone(preflight))==report
 assert clone("select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef and proconfig=array['search_path=public'] and has_function_privilege('authenticated',oid,'execute')")=='0'
+eight=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+clone((ROOT/'product/commerce.pending.sql').read_text())
+assert clone("select to_regclass('kavelyq_private.orders') is not null")=='t'
+fresh(eight)
+assert clone("select to_regclass('kavelyq_private.orders') is null and to_regclass('kavelyq_private.withdrawals') is not null")=='t' and json.loads(clone(preflight))==report
+print('PASS recovered eight-migration checkpoint after commerce extension')
 verify_six()
 print('PASS recovered six-migration checkpoint after eight commits')
 # Restore into a fresh database. --clean alone cannot remove new objects absent from the archive.

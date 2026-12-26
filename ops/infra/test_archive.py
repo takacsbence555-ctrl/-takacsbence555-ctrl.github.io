@@ -2,7 +2,8 @@ import archive as a
 import unittest, tempfile, hashlib, json
 from unittest.mock import patch, Mock
 from pathlib import Path
-E=dict(FOLDER='privatefolder',CLIENT_ID='mock',CLIENT_SECRET='mock',REFRESH_TOKEN='mock',
+E=dict(RECOVERY_VERIFIED_PIN='a'*64,RECIPIENT_PIN='a'*64,EXPORT_SCOPE='approved-logical-database',
+       PROCESSOR_REVIEW='approved-runner-and-store',FOLDER='privatefolder',CLIENT_ID='mock',CLIENT_SECRET='mock',REFRESH_TOKEN='mock',
        AUTHORIZATION='approved-private-run:test',PROJECT='test',ARCHIVE_VISIBILITY='private',
        GITHUB_REF='refs/heads/main',PULSE='12345678-1234-1234-1234-123456789012')
 class Tests(unittest.TestCase):
@@ -30,7 +31,7 @@ class Tests(unittest.TestCase):
     def test_tamper(self): self.assertRaises(ValueError,self.simulate,'digest')
     def test_change(self): self.assertRaises(ValueError,self.simulate,'changed')
     def test_gates(self):
-        for key in ['AUTHORIZATION','GITHUB_REF','ARCHIVE_VISIBILITY','PULSE']:
+        for key in ['AUTHORIZATION','GITHUB_REF','ARCHIVE_VISIBILITY','PULSE','PROCESSOR_REVIEW','EXPORT_SCOPE','RECOVERY_VERIFIED_PIN']:
             with patch.object(a,'capture') as cap:
                 self.assertRaises(ValueError,a.run,{**E,key:'wrong'})
                 cap.assert_not_called()

@@ -198,6 +198,14 @@ test('site calendar and stock receipts use the signed salon',async({page},info)=
    await expect(panel.locator('[data-shift-site]')).toHaveCount(1);
    await press(page,panel.getByRole('button',{name:'Remove shift'}),info);
    await expect(panel.locator('[data-shift-site]')).toHaveCount(0);
+   await panel.getByLabel('Concurrent shifts').fill('2');
+   await press(page,panel.getByRole('button',{name:'Save capacity'}),info);
+   await expect(panel).toContainText('2 chairs');
+   await panel.getByLabel('First start').fill('2037-01-05T10:00');
+   await panel.getByLabel('First end').fill('2037-01-05T16:00');
+   await panel.getByLabel('Weeks including first').fill('3');
+   await press(page,panel.getByRole('button',{name:'Schedule weekly'}),info);
+   await expect(panel.locator('[data-shift-site]')).toHaveCount(3);
   }else{
    await panel.getByLabel('Supplier name').fill('Fixture supplier');
    await press(page,panel.getByRole('button',{name:'Add supplier'}),info);
@@ -206,6 +214,18 @@ test('site calendar and stock receipts use the signed salon',async({page},info)=
    await press(page,panel.getByRole('button',{name:'Receive stock'}),info);
    await expect(panel).toContainText('receive Fixture supplier');
    await expect(page.locator('.saved-plans article')).toContainText('7 on hand');
+   await panel.getByLabel('Permanent SKU').fill('SALON-1');
+   await panel.getByLabel('Standard cost').fill('250');
+   await press(page,panel.getByRole('button',{name:'Save material details'}),info);
+   const order=panel.getByRole('button',{name:'Record purchase order'});
+   await order.locator('..').getByLabel('Units').fill('0.875');
+   await press(page,order,info);
+   await expect(panel).toContainText('Open order · 0.875');
+   await press(page,panel.getByRole('button',{name:'Receive order'}),info);
+   await expect(page.locator('.saved-plans article')).toContainText('7.875 on hand');
+   await panel.getByLabel('Units on completion').fill('0.125');
+   await press(page,panel.getByRole('button',{name:'Save recipe'}),info);
+   await expect(panel).toContainText('0.125 pcs');
   }
  }
 });

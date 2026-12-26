@@ -39,6 +39,20 @@
     "mobileAlarmReceived": false,
     "signedTerms": false,
     "providerContracts": false,
-    "tradeConfirmed": false
+    "tradeConfirmed": false,
+    "secondDeviceRecovery": false,
+    "archiveRecipientVerified": false,
+    "historicalArchivesReviewed": false,
+    "alternateRestoreTested": false,
+    "appPasswordPolicy": false,
+    "adminSessionRevoked": false,
+    "senderTrackingDisabled": false,
+    "receiptTested": false,
+    "branchPinned": false,
+    "internalAlertsTested": false,
+    "dailyBackupObserved": false,
+    "retentionSigned": false,
+    "exitDrill": false,
+    "previewAccessDenied": false
   }
 }

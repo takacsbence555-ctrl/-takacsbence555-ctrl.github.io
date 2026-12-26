@@ -1,6 +1,6 @@
 # NELAVUDARI | offline operations overlay | 2026-12-25
 
-Reviewed against cd985a5053993edefb4759eb157c42daebc51443, PR 10. Only new ops/infra files. No active workflow or credentials. Extract at a clean release root on a separate local branch. Do not publish or add private configuration to the product repo.
+Reviewed against 72152eea1313a969a17775537bf9d90cc460ec65, PR 10. The isolated test workflow is active for this branch. Real backups, provider calls, activation and site publication remain outside CI. No credentials. Do not publish or add private configuration to the product repo.
 
 ## Offline verification
 
@@ -10,7 +10,7 @@ Reviewed against cd985a5053993edefb4759eb157c42daebc51443, PR 10. Only new ops/i
 - Read-only metadata queries are audit/release-preflight.sql and ops/infra/preflight.sql. Post-change require all expected counts, true booleans, empty missing functions and zero dangerous/anonymous grants. These do not certify business behaviour.
 - On a disposable target with outbound disabled rehearse audit/definer-paths, owner-atomic-hours, notification-adapter, workspace, erasure and invitations (audit/), then a new verified restore point and separate approval for product/operations then product/intake, each with suffix .pending.sql and its own transaction. Keep operator access throughout. Review all existing demo exceptions, active businesses and invites. Test admin creation, synthetic anti-cross-tenant controls, new public intake rejection, update/cancel paths and backup after all eight. Freeze writes before separately approved cutover. Stop at first error. Rebuild on a different target from verified pre-change archive and deletion ledger, never overwrite a changed source.
 
-The optional isolated-ci.patch separates invitation setup from browser success, keeping a failed browser run red. Recovery is skipped when prerequisite migrations fail. Check all mandatory steps for actual success. Never treat a skipped step as evidence. Run git apply --check ops/infra/isolated-ci.patch before review. No patch has been applied upstream.
+The historical isolated-ci.patch was applied on this branch. It separates invitation setup from browser success, keeping a failed browser run red. Recovery is skipped when prerequisite migrations fail. Check all mandatory steps for actual success. Never treat a skipped step as evidence. Do not apply the historical patch again. Run bash ops/infra/check.sh locally. See RUNBOOK.md before any provider configuration.
 
 ## Future private operator setup only
 

@@ -1634,7 +1634,7 @@ async function supabaseRpc(fn,params){
 }
 function selectedStaffSlug(){return STAFF_SLUGS[state.barber]||null}
 function selectedServiceSlug(){return SERVICE_SLUGS[state.service]||null}
-let availabilitySequence=0, slotStaffMap={}, selectedBookingStaffSlug=null,bookingCatalogReady=false,bookingCancellationPolicy="";
+let siteBooking=false,selectedSiteSlot=null,availabilitySequence=0, slotStaffMap={}, selectedBookingStaffSlug=null,bookingCatalogReady=false,bookingCancellationPolicy="";
 async function refreshLiveAvailability(){
   if(!bookingCatalogReady||!state.service||!state.barber)return;
   const sequence=++availabilitySequence, serviceSlug=selectedServiceSlug(), barber=state.barber;
@@ -1645,26 +1645,35 @@ async function refreshLiveAvailability(){
     const staffSlugs=barber==="First available"?Object.values(STAFF_SLUGS):[selectedStaffSlug()];
     const results=await Promise.all(buttons.map(async b=>{
       const date=b.dataset.date;
-      const staffSlots=await Promise.all(staffSlugs.map(async staff=>({staff,times:await supabaseRpc("get_public_availability",{p_business_slug:BOOKING_BUSINESS,p_staff_slug:staff,p_service_slug:serviceSlug,p_date:date})||[]})));
-      const map={};staffSlots.forEach(x=>x.times.forEach(t=>{if(!map[t])map[t]=x.staff}));
-      return {date,map,times:Object.keys(map).sort()};
+      const staffSlots=await Promise.all(staffSlugs.map(async staff=>{
+       const p={p_business_slug:BOOKING_BUSINESS,p_staff_slug:staff,p_service_slug:serviceSlug,p_date:date};
+       const slots=!siteBooking?(await supabaseRpc('get_public_availability',p)||[]).map(time=>({time})):await supabaseRpc('site_availability',p);
+       return {staff,slots};
+      }));
+      const map={},options=new Map();
+      staffSlots.forEach(x=>x.slots.forEach(o=>{
+       const key=o.time+'|'+(o.site||'');
+       if(!options.has(key))options.set(key,{...o,staff:x.staff});
+       if(!map[o.time])map[o.time]=x.staff;
+      }));
+      return {date,map,times:[...options.values()].sort((a,b)=>a.time.localeCompare(b.time))};
     }));
     if(sequence!==availabilitySequence)return;
     results.forEach((r,i)=>{buttons[i].classList.toggle("has-slots",!!r.times.length);buttons[i].classList.toggle("active",r.date===bookingDate)});
     const chosen=results.find(r=>r.date===bookingDate);slotStaffMap=chosen?.map||{};
     if(!chosen?.times.length){grid.innerHTML='<span class="muted">No available times on this day. Choose another date.</span>';return;}
-    grid.innerHTML=chosen.times.map(t=>'<button data-time="'+t+'">'+t+'</button>').join("");
+    grid.innerHTML=chosen.times.map((o,i)=>'<button data-time="'+escLive(o.time)+'" data-option="'+i+'">'+escLive(o.time)+(o.label?' · '+escLive(o.label):'')+'</button>').join("");
     $$("[data-time]",grid).forEach(b=>b.onclick=()=>{
-      state.time=b.dataset.time;
-      if(barber==="First available"){selectedBookingStaffSlug=slotStaffMap[state.time]||null;const name=Object.keys(STAFF_SLUGS).find(k=>STAFF_SLUGS[k]===selectedBookingStaffSlug);$("#sumBarber").textContent=name?("First available · "+name):"First available";}else selectedBookingStaffSlug=selectedStaffSlug();
-      $("#sumTime").textContent=bookingDate+" · "+state.time;
+      state.time=b.dataset.time;selectedSiteSlot=chosen.times[Number(b.dataset.option)];
+      if(barber==="First available"){selectedBookingStaffSlug=selectedSiteSlot?.staff||slotStaffMap[state.time]||null;const name=Object.keys(STAFF_SLUGS).find(k=>STAFF_SLUGS[k]===selectedBookingStaffSlug);$("#sumBarber").textContent=name?("First available · "+name):"First available";}else selectedBookingStaffSlug=selectedStaffSlug();
+      $("#sumTime").textContent=bookingDate+" · "+state.time+(selectedSiteSlot?.label?' · '+selectedSiteSlot.label:'');
       state.bookStep=4;bookRefresh();bookingChoiceConfirm(state.time+" selected");
     });
   }catch(e){if(sequence!==availabilitySequence)return;grid.innerHTML='<span class="muted">Availability could not be loaded. Please try again.</span>';}
 }
 async function createLiveBooking(guestName,guestPhone,guestEmail){
   if(!bookingCatalogReady||!selectedServiceSlug()||!selectedBookingStaffSlug)throw new Error("SELECTION_EXPIRED");
-  return await supabaseRpc("create_public_booking_local_v2",{p_business_slug:BOOKING_BUSINESS,p_staff_slug:(selectedBookingStaffSlug||selectedStaffSlug()),p_service_slug:selectedServiceSlug(),p_date:bookingDate,p_time:state.time+":00",p_display_name:guestName,p_email:guestEmail||null,p_phone:guestPhone});
+  return await supabaseRpc(!siteBooking?"create_public_booking_local_v2":"book_at_site",{...(!siteBooking?{}:{p_site:selectedSiteSlot?.site||null}),p_business_slug:BOOKING_BUSINESS,p_staff_slug:(selectedBookingStaffSlug||selectedStaffSlug()),p_service_slug:selectedServiceSlug(),p_date:bookingDate,p_time:state.time+":00",p_display_name:guestName,p_email:guestEmail||null,p_phone:guestPhone});
 }
 
 let ownerAccessToken=null, ownerDashboardData=null, ownerMetrics=null, ownerCrm=[], ownerRebooking=[], ownerOnboarding=null, ownerSubscription=null, ownerBusinessSettings=null, ownerSetup=null, ownerDemoMode=false;
@@ -2186,7 +2195,7 @@ async function loadBookingCatalog(){
  try{
   const c=await supabaseRpc('get_public_booking_catalog',{p_business_slug:BOOKING_BUSINESS});
   if(!c || !c.business || !Array.isArray(c.services) || !Array.isArray(c.staff))throw new Error("CATALOG_UNAVAILABLE");
-  renderBookingLegalLinks(c.business);
+  siteBooking=c.business.site_booking===true;renderBookingLegalLinks(c.business);
   bookingCatalogReady=true;bookingBusinessType=c.business.business_type||"barber";bookingIsDemo=!!c.business.is_demo||BOOKING_BUSINESS==="demo-studio";supabaseRpc('get_public_branding',{p_business_slug:BOOKING_BUSINESS}).then(c=>{if(c)applyBookingBranding(c)}).catch(()=>{});
   bookingCurrency=c.business.currency||'EUR';bookingCancellationPolicy='Cancellation window: '+(c.business.cancellation_window_hours??24)+' hours. '+(c.business.no_show_policy||'Contact the business for its policy.');bookingTimeZone=c.business?.timezone||"Europe/Vienna";if(bookingDate<viennaISODate())bookingDate=viennaISODate();
   $$(".date-strip button").forEach((b,i)=>{b.dataset.date=viennaISODate(i);const d=new Date(b.dataset.date+"T12:00:00Z");b.querySelector("b").textContent=new Intl.DateTimeFormat("en-GB",{day:"2-digit",timeZone:bookingTimeZone}).format(d)});
@@ -2272,7 +2281,7 @@ function planningPanel(id,d){
   simulator:['Booking scenario','Additional appointments','Price per appointment',1,price],
   inventory:['Stock replenishment','Units on hand','Target units',0,0]
  }[id];
- const field=(title,n,index)=>'<label>'+title+'<input required type="number" min="0" max="10000000" step="'+(id==='inventory'||(id==='simulator'&&!index)?1:0.01)+'" value="'+n+'"></label>';
+ const field=(title,n,index)=>'<label>'+title+'<input required type="number" min="0" max="10000000" step="'+(id==='inventory'?0.001:(id==='simulator'&&!index)?1:0.01)+'" value="'+n+'"></label>';
  return '<section class="panel pilot-tool"><h2>'+fields[0]+'</h2><p>Save below to keep your inputs. Unsaved changes clear on navigation.</p>'+
  (id==='inventory'?'<p>Calculate one item at a time. No purchase will be placed.</p>':'<p>Known upcoming value: '+escLive(money(value))+'. Missing prices: '+Number(metrics.missingPrices)+'. Starting price: '+label+'. Assumes attendance, before costs.</p>')+
  field(fields[1],fields[3],0)+field(fields[2],fields[4],1)+'<output aria-live="polite"></output></section>';
@@ -2319,12 +2328,40 @@ async function renderOperations(host,kind,items,active,reload){
  }else{
   html='<h3>Suppliers and materials</h3>'+(data.owner?'<form><label>Supplier name<input name="name" maxlength="80" required></label>'+send('supplier','Add supplier')+'</form>':'');
   if(stock.length){
-   const fields=select('Material','id',stock.map(r=>({...r,label:r.label+' · '+(sites.find(s=>s.id===r.location)?.label||'Main salon')})))+'<label>Units<input required type="number" step="1" min="1" max="1000000000" name="quantity"></label>';
+   const fields=select('Material','id',stock.map(r=>({...r,label:r.label+' · '+(sites.find(s=>s.id===r.location)?.label||'Main salon')})))+'<label>Units<input required type="number" step="0.001" min="0.001" max="1000000000" name="quantity"></label>';
    if(data.owner&&stock.length>1)html+='<form>'+fields+select('Destination · same material at a different site','destination',stock.map(r=>({...r,label:r.label+' · '+(sites.find(s=>s.id===r.location)?.label||'Main salon')})))+send('transfer','Transfer stock')+'</form>';
    if(data.vendors.length)html+='<form>'+fields+select('Supplier','vendor',data.vendors)+send('receive','Receive stock')+'</form>';
    html+='<form>'+fields+'<label>Completed booking reference<input required name="booking" maxlength="36"></label>'+send('consume','Record consumption')+'</form>';
   }
   html+='<h3>Latest movements</h3>'+data.movements.map(x=>'<p>'+local(x.created)+' · '+escLive(x.label)+' · '+escLive(x.kind)+' '+escLive(x.vendor||'')+' · '+Number(x.delta)+' → '+Number(x.balance)+'</p>').join('');
+ }
+ if(data.owner){
+  try{
+   const plus=await ownerRpc('owner_supply',{p:{}});
+   if(!active()||!host.isConnected||plus.business!==data.business)return;
+   const field=(title,key,type='text',attrs='')=>'<label>'+title+'<input required name="'+key+'" type="'+type+'" '+attrs+'></label>';
+   const qty=field('Units','quantity','number','min="0.001" step="0.001" max="1000000000"');
+   const option=(id,name)=>({id,name});
+   if(kind==='locations'&&sites.length){
+    html+='<h3>Capacity · last 30 days</h3>'+plus.sites.map(s=>'<p>'+escLive(s.label)+' · '+(s.seats??'Uncapped')+' chairs · '+s.report.completed+' completions / '+s.report.total+' records · '+escLive(money(s.report.cents/100))+'</p>').join('')+
+    '<form>'+select('Location','id',sites)+field('Concurrent shifts (chairs)','seats','number','min="1" max="500"')+send('seats','Save capacity')+'</form>';
+    if(data.staff.length)html+='<form>'+select('Location','id',sites)+select('Team member','staff',data.staff)+field('First start','start','datetime-local')+field('First end','end','datetime-local')+field('Weeks including first','weeks','number','min="1" max="26"')+send('weekly','Schedule weekly')+'</form>';
+   }
+   if(kind==='inventory'&&data.vendors.length){
+    const vendors=select('Supplier','vendor',data.vendors);
+    html+='<h3>Procurement · internal records only</h3><form>'+vendors+field('Business contact','contact','text','maxlength="160"')+field('Lead time in days','days','number','min="0" max="365"')+send('details','Update supplier')+'</form>';
+    const inventory=stock.map(r=>option(r.id,r.label+' · '+(sites.find(s=>s.id===r.location)?.label||'Main salon')));
+    if(stock.length)html+='<form>'+select('Material','id',inventory)+vendors+field('Permanent SKU','sku','text','maxlength="48"')+select('Unit','unit',['pcs','ml','g','kg','l'].map(u=>option(u,u)))+field('Standard cost per unit in cents','cost','number','min="0" max="100000000"')+send('material','Save material details')+'</form>';
+    html+='<p>Standard stock value · '+escLive(money(plus.materials.reduce((sum,m)=>sum+m.value,0)/100))+'</p>';
+    for(const m of plus.materials){
+     const hidden='<input type="hidden" name="id" value="'+escLive(m.id)+'">';
+     html+='<h4>'+escLive(inventory.find(i=>i.id===m.id)?.name||m.label)+' · '+escLive(m.sku)+'</h4><p>'+escLive(m.supplier)+' · '+escLive(m.contact||'')+' · '+m.days+' days · '+escLive(money(m.value/100))+' · suggested order based on 30-day usage and target: '+m.suggested+' '+escLive(m.unit)+'</p>'+
+      (m.order?'<form>'+hidden+'<input type="hidden" name="order" value="'+escLive(m.order)+'"><p>Open order · '+m.ordered+' '+escLive(m.unit)+'</p>'+send('accept','Receive order')+send('void','Void order')+'</form>':'<form>'+hidden+qty+send('order','Record purchase order')+'</form>')+
+      m.recipes.map(r=>'<p>'+escLive(r.service)+' · '+r.units+' '+escLive(m.unit)+'</p>').join('')+
+      (plus.services.length?'<form>'+hidden+select('Service','service',plus.services)+field('Units on completion · zero removes recipe','quantity','number','min="0" step="0.001"')+send('recipe','Save recipe')+'</form>':'');
+    }
+   }
+  }catch{html+='<p>Advanced settings unavailable. Existing records remain accessible.</p>';}
  }
  host.insertAdjacentHTML('beforeend',html);status.textContent='';
  const filter=host.querySelector('#calendarSite');
@@ -2335,7 +2372,7 @@ async function renderOperations(host,kind,items,active,reload){
   const p=Object.fromEntries(new FormData(e.target));p.op=e.submitter?.value||e.target.querySelector('button').value;
   p.targetVersion=stock.find(r=>r.id===p.destination)?.version;p.version=stock.find(r=>r.id===p.id)?.version;
   saving=true;status.textContent='Saving…';
-  try{await ownerRpc('owner_operations',{p});if(active()&&host.isConnected)await reload();}
+  try{await ownerRpc(['weekly','seats','details','material','order','accept','void','recipe'].includes(p.op)?'owner_supply':'owner_operations',{p});if(active()&&host.isConnected)await reload();}
   catch{status.textContent='Not confirmed. Check availability, permissions, stock and booking reference. Reload before retrying.';}
   finally{saving=false;}
  };
@@ -2351,7 +2388,9 @@ async function guestRights(token,booking){
  }
  if(!rights?.withdrawal&&!rights?.received)return;
  const box=document.createElement('section');parent.append(box);
- const receipt=x=>{box.textContent='Eingang / Received · '+x.received+' · '+booking.booking_id+' · Electronic acknowledgement pending. Contact the salon if missing.';};
+ const receipt=x=>{const body='Vertrag widerrufen / Withdrawal submitted · '+booking.booking_id+' · Eingang / Received · '+x.received;
+ box.textContent=body+' · Electronic acknowledgement pending. Contact the salon if missing. ';
+ const link=document.createElement('a');link.textContent='Beleg speichern / Save receipt';link.download='withdrawal.txt';link.href='data:text/plain;charset=utf-8,'+encodeURIComponent(body);box.append(link);};
  if(rights.received)return receipt(rights);
  box.innerHTML='<button class="secondary" type="button">Vertrag widerrufen / Withdraw from contract</button>';
  box.querySelector('button').onclick=()=>{
@@ -2448,7 +2487,7 @@ async function bindSavedPanel(){
    if(op==='archive'){if(confirm('Archive this record? Move linked records first.'))request({op,id:row.id,version:row.version});return;}
    if(!name.value.trim()||inputs.some(i=>!i.validity.valid)||(['goals','simulator'].includes(kind)&&!Number(inputs[1].value))){notice.textContent='Enter a name and valid amounts. Service price must be positive.';return;}
    request({op:'save',kind,label:name.value.trim(),location:site?.value||null,id:editing?.id,version:editing?.version,
-    amount:Math.round(Number(inputs[0]?.value||0)*unitA),target:Math.round(Number(inputs[1]?.value||0)*unitB)});
+    amount:kind==='inventory'?Number(inputs[0].value):Math.round(Number(inputs[0]?.value||0)*unitA),target:kind==='inventory'?Number(inputs[1].value):Math.round(Number(inputs[1]?.value||0)*unitB)});
   };
  }
  await request();
@@ -2563,6 +2602,20 @@ async function openIntelligenceReview(){
  const summary=priority+' '+matches.filter(w=>w.cancelled_slot_matches>0).length+' waitlist requests with potential openings · '+permitted+' overdue customers with marketing permission';
  $('#drawerContent').innerHTML='<h2>Rules-based business intelligence</h2><p>'+escLive(summary)+'</p><p>'+escLive(f.method)+'</p><p>Monthly estimate: '+escLive(money(Number(f.estimate_cents)/100))+' · '+escLive(f.confidence)+' · '+Number(f.completed_samples)+' completed samples.</p><p>Expected uplift and delivery costs are unknown. Unwanted contact is a risk. Review consent before approving. Delivery remains disabled; approval only saves an internal decision.</p><h3>Overdue customers</h3>'+(r.overdue_customers||[]).map(c=>'<p>'+escLive(c.name)+' · '+(c.consent?'<button data-prepare-kind="rebooking" data-subject="'+escLive(c.id)+'">Prepare rebooking review</button>':'Marketing permission absent')+'</p>').join('')+'<h3>Waitlist</h3>'+matches.map(w=>'<p>'+escLive(w.name)+' · '+escLive(w.service)+' · '+Number(w.cancelled_slot_matches)+' cancelled appointment candidates (availability must be checked) <button data-prepare-kind="waitlist" data-subject="'+escLive(w.id)+'">Prepare review</button></p>').join('')+'<h3>Saved decisions</h3>'+(r.drafts||[]).map(d=>'<p>'+escLive(d.kind)+' · '+escLive(d.status)+(d.status==='prepared'?' <button data-approve-draft="'+escLive(d.id)+'">Approve internal decision</button>':'')+'</p>').join('')+'<p id="decisionResult" role="status"></p>';
  $$('[data-prepare-kind]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await ownerRpc('owner_prepare_business_action',{p_kind:b.dataset.prepareKind,p_subject_id:b.dataset.subject});if(current())await openIntelligenceReview();}catch{if(!current())return;$('#decisionResult').textContent='Decision could not be prepared. Check permission and current consent.';b.disabled=false;}});
+ const panel=$('#drawerContent');
+ panel.insertAdjacentHTML('beforeend','<button id="reviewPriority" type="button" class="secondary">Request operator priority</button><p role="status" id="priorityResult"></p>');
+ $('#reviewPriority').onclick=async e=>{
+  const button=e.currentTarget,output=$('#priorityResult');button.disabled=true;output.textContent='Checking…';
+  try{
+   const response=await fetch('/api/owner-priority',{method:'POST',headers:{Authorization:'Bearer '+ownerAccessToken},redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)});
+   if(!response.ok)throw Error();
+   const {source,priority}=await response.json();
+   const names={check_capacity:'Review capacity',review_rebooking:'Check rebooking consent',review_waitlist:'Review waitlist openings',verify_prices:'Verify service prices'};
+   if(!Object.hasOwn(names,priority))throw Error();
+   if(current())output.textContent=(source==='model'?'Model':'Rules')+' · '+names[priority]+'. Review required. No action taken.';
+  }catch{if(current())output.textContent='Server unavailable. '+summary;}
+  finally{button.disabled=false;}
+ };
  $$('[data-approve-draft]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await ownerRpc('owner_approve_business_action',{p_id:b.dataset.approveDraft});if(current())await openIntelligenceReview();}catch{if(!current())return;$('#decisionResult').textContent='Approval was not saved. The request or consent may have changed.';b.disabled=false;}});
  }catch{if(!current())return;const out=$('#intelligenceResult');if(out)out.textContent='Intelligence data could not be loaded. No action was taken.';}
 }

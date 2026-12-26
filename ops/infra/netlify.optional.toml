@@ -1,0 +1,11 @@
+# Copy to netlify.toml only in an approved isolated checkout. No Git integration.
+[build]
+  command = "node audit/netlify-stage.cjs"
+  publish = "pilot-dist"
+  functions = "ops/infra/functions"
+[build.environment]
+  NODE_VERSION = "24"
+[build.processing]
+  skip_processing = true
+[functions]
+  node_bundler = "esbuild"

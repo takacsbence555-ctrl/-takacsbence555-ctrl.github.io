@@ -1,0 +1,15 @@
+[Unit]
+Description=NELA encrypted archive to approved operator mount
+[Service]
+Type=oneshot
+User=nela-vault
+UMask=0077
+EnvironmentFile=/etc/nela/vault.env
+WorkingDirectory=/opt/nela
+ExecStart=/usr/bin/python3 -B /opt/nela/local_vault.py
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/mnt/nela
+TimeoutStartSec=20min
