@@ -2,7 +2,7 @@ import test from 'node:test';
 import a from 'node:assert/strict';
 import {dispatch,health,webhook} from './scheduler.mjs';
 const APP_ORIGIN='https://unit-test.netlify.app';
-const env={CONTEXT:'production',NETLIFY:'true',URL:APP_ORIGIN,APP_ORIGIN,SUPABASE_URL:'https://lpnewhfsbpwyjgdpoxqj.supabase.co',
+const env={SITE_ID:'test',NELA_SITE_ID:'test',SITE_NAME:'unit-ops',NELA_APP_NAME:'unit-test',URL:'https://unit-ops.netlify.app',APP_ORIGIN,SUPABASE_URL:'https://lpnewhfsbpwyjgdpoxqj.supabase.co',
  SUPABASE_SERVICE_ROLE_KEY:'s'.repeat(48),NELA_SCHEDULE:'approved',NELA_HEALTH:'approved',RESEND_WEBHOOK_SECRET:'dummy',RESEND_API_KEY:'fake',
  NOTIFICATION_WORKER_SECRET:'k'.repeat(48),NOTIFICATIONS_ENABLED:'true',NOTIFICATIONS_PROVIDER_VERIFIED:'true',NOTIFICATIONS_WEBHOOK_ENABLED:'true',
  NOTIFICATION_APPROVED_RECIPIENTS:'["qa@example.invalid"]',RESEND_FROM:'qa@example.invalid',HEALTH_PULSE:crypto.randomUUID(),DISPATCH_PULSE:crypto.randomUUID()};
@@ -29,7 +29,7 @@ test('functions load, defaults never send',async()=>{
  a.equal((await webhook(new Request(APP_ORIGIN),{},closed)).status,503);
 });
 test('preview, changed project and bad pulses stop before work',async()=>{
- for(const patch of [{CONTEXT:'deploy-preview'},{SUPABASE_URL:'https://wrong.invalid'},{DISPATCH_PULSE:'bad'}]){
+ for(const patch of [{NELA_SITE_ID:'other'},{SUPABASE_URL:'https://wrong.invalid'},{DISPATCH_PULSE:'bad'}]){
  const {net,calls}=mock();await a.rejects(dispatch({...env,...patch},net));a.deepEqual(calls,[])}
 });
 test('duplicate schedule slot cannot re-claim or send success',async()=>{
@@ -49,3 +49,29 @@ test('stale mail, unconfirmed withdrawal, missing metadata and invalid headers f
  const {net,calls}=mock(cfg);await a.rejects(health(env,net),/P1/);a.equal(calls.at(-1),'fail')}
 });
 test('isolation failure has priority',async()=>{const {net,calls}=mock({health:{...good,isolation:false}});await a.rejects(health(env,net),/P0/);a.equal(calls.at(-1),'fail')});
+import {runtime} from './deployment.mjs';
+test('runtime requires current published production and pinned origin, independent of build variables',()=>{
+ const ctx={deploy:{context:'production',published:true}};
+ const request=new Request(env.URL+'/api/resend-webhook');
+ a.equal(runtime(ctx,env,request),env);
+ a.equal(runtime(ctx,env),env);
+ for(const deploy of [undefined,{}, {context:'production',published:false},{context:'deploy-preview',published:true}]){
+  a.deepEqual(runtime({deploy},{...env,CONTEXT:'production',NETLIFY:'true'},request),{});
+ }
+ a.deepEqual(runtime(ctx,env,new Request('https://old--unit-test.netlify.app/')),{});
+ for(const patch of [{SITE_NAME:'other'},{NELA_SITE_ID:''},{URL:'https://other.invalid'},{APP_ORIGIN:null}]){
+  a.deepEqual(runtime(ctx,{...env,...patch},request),{});
+ }
+});
+test('all entrypoints fail closed without handler metadata',async()=>{
+ for(const f of ['dispatch','health','webhook','owner-priority']){
+  const fn=(await import('./functions/'+f+'.mjs')).default;
+  const r=await fn(new Request(APP_ORIGIN+'/'));
+  a.equal(r.status, ['dispatch','health'].includes(f)?204:503);
+ }
+});
+test('privileged scheduler rejects same project as owner UI',async()=>{
+ const {net,calls}=mock();
+ await a.rejects(dispatch({...env,URL:APP_ORIGIN},net));
+ a.deepEqual(calls,[]);
+});

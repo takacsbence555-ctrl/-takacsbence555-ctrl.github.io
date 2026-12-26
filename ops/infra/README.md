@@ -1,6 +1,6 @@
 # NELAVUDARI | offline operations overlay | 2026-12-26
 
-Reviewed against b0a48b5d130d8cd09bfb9074a1e3b6ce05d52864, PR 10. The isolated test workflow is active for this branch. Real backups, provider calls, activation and site publication remain outside CI. No credentials. Do not publish or add private configuration to the product repo.
+Reviewed against 38856da9c0ae70938d0d28df6952d0156af64383, PR 10. The isolated test workflow is active for this branch. Real backups, provider calls, activation and site publication remain outside CI. No credentials. Do not publish or add private configuration to the product repo.
 
 ## Offline verification
 

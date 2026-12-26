@@ -35,6 +35,7 @@ print('PASS local GoTrue unknown and expired denied, invitation consumed, return
 
 sql((root/'product/intake.pending.sql').read_text())
 sql('\n'.join(line for line in (root/'product/simulation.pending.sql').read_text().splitlines() if ' on kavelyq_private.withdrawals ' in line))
+sql((root/'product/stock-integrity.pending.sql').read_text())
 sql((root/'audit/isolated/product.sql').read_text())
 print('PASS product closed intake, entitlement, withdrawal replay, site conflicts, cross-tenant staff and material ledger')
 print('PASS priority quota, fractional purchasing, valuation, recipe and weekly roster')

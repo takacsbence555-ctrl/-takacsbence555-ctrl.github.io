@@ -4,8 +4,8 @@ const project='https://lpnewhfsbpwyjgdpoxqj.supabase.co';
 const off=()=>new Response(null,{status:204});
 const stop=()=>{throw new Error('OPERATION_UNAVAILABLE')};
 function valid(env){
- return env.CONTEXT==='production' && env.NETLIFY==='true' &&
- env.URL===env.APP_ORIGIN && /^https:\/\/[a-z0-9-]+\.netlify\.app$/.test(env.APP_ORIGIN) &&
+ return env.SITE_ID && env.SITE_ID===env.NELA_SITE_ID &&
+ env.URL!==env.APP_ORIGIN && /^https:\/\/[a-z0-9-]+\.netlify\.app$/.test(env.APP_ORIGIN) &&
  env.SUPABASE_URL===project && env.SUPABASE_SERVICE_ROLE_KEY?.length>=32;
 }
 function bounded(net,deadline){

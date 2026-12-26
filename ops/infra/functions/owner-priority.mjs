@@ -1,8 +1,9 @@
+import {runtime} from '../deployment.mjs';
 import {handle} from '../../../server/owner-priority.mjs';
 export const config={path:'/api/owner-priority'};
-export default async function endpoint(req){
- const env=process.env;
- if(env.CONTEXT!=='production'||env.OWNER_PRIORITY!=='approved'||env.URL!==new URL(req.url).origin||
+export default async function endpoint(req,context){
+ const env=runtime(context,process.env,req);
+ if(env.URL!==env.APP_ORIGIN||env.SUPABASE_SERVICE_ROLE_KEY||env.OWNER_PRIORITY!=='approved'||env.URL!==new URL(req.url).origin||
   env.NELA_SUPABASE_URL!==env.SUPABASE_URL||env.SUPABASE_URL!=='https://lpnewhfsbpwyjgdpoxqj.supabase.co'||
   !env.NELA_PUBLISHABLE_KEY?.startsWith('sb_publishable_'))return new Response(null,{status:503});
  // Hosted advisory stays deterministic. No loopback or remote processing of tenant metrics.

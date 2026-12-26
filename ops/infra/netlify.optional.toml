@@ -1,4 +1,4 @@
-# Copy to netlify.toml only in an approved isolated checkout. No Git integration.
+# Template for split.py only. Do not copy directly to a live project.
 [build]
   command = "node audit/netlify-stage.cjs"
   publish = "pilot-dist"

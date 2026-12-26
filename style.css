@@ -4201,3 +4201,10 @@ button {
 #moduleContent button.guest-event[data-live-booking-id] span{color:#454545}
 #moduleContent button.guest-event[data-live-booking-id]:hover{background:#f4f4f4}
 #moduleContent button.guest-event[data-live-booking-id]:focus-visible{outline:2px solid #222;outline-offset:2px}
+
+/* Long references and translated action labels must fit narrow Owner drawers. */
+#testLedger,#simQueue,.site-operations{min-width:0;overflow-wrap:anywhere}
+#testLedger :is(button,select),#simQueue button,.site-operations button,#reviewPriority{max-width:100%;min-height:44px;white-space:normal}
+.site-operations form{padding-block:.75rem}
+:is(#testLedger,#simQueue,.site-operations) :is(button,a,select,input):focus-visible,#reviewPriority:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+@media(max-width:480px){.site-operations :is(input,select),#testLedger select{box-sizing:border-box;min-width:0;font-size:16px;width:100%}.site-operations button{max-width:calc(100% - 8px)}}

@@ -10,6 +10,9 @@ def sql(text,check=True):
 def fingerprint():
     return sql("select md5(string_agg(x,'|' order by x)) from (select pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'{}') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','kavelyq_private') union all select n.nspname||'.'||c.relname||c.relrowsecurity::text||coalesce(c.relacl::text,'{}') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in('public','kavelyq_private') and c.relkind='r' union all select pg_get_triggerdef(oid)||tgenabled::text from pg_trigger where not tgisinternal union all select row_to_json(p)::text from pg_policies p where schemaname in('public','kavelyq_private')) s;").stdout
 paths=['audit/definer-paths.pending.sql','audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql','audit/workspace.pending.sql','audit/erasure.pending.sql','audit/invitations.pending.sql','product/operations.pending.sql','product/intake.pending.sql']
+for line in (ROOT/'product/extensions.sha256').read_text().splitlines():
+    digest,filename=line.split()
+    assert hashlib.sha256((ROOT/filename).read_bytes()).hexdigest()==digest,filename
 parts=[]
 for name in paths:
     text=(ROOT/name).read_text();assert text.count('begin;')>=1 and text.rstrip().endswith('commit;')
@@ -93,6 +96,12 @@ for table in 'model_policy material orders recipe capacity test_plans test_ledge
 for fn in ['owner_priority()', 'owner_supply(jsonb)', 'owner_sandbox(jsonb)', 'owner_simulation(boolean,boolean)']:
     assert clone(f"""select prosecdef and 'search_path=""'=any(proconfig) and has_function_privilege('authenticated',oid,'execute') and not has_function_privilege('anon',oid,'execute') from pg_proc where oid='public.{fn}'::regprocedure""")=='t',fn
 print('PASS commerce and simulation ACLs, eight new RLS tables')
+ten=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+clone((ROOT/'product/stock-integrity.pending.sql').read_text())
+assert clone("select not has_function_privilege('authenticated','kavelyq_private.protect_stock()','execute') and not has_function_privilege('anon','kavelyq_private.protect_stock()','execute')")=='t'
+fresh(ten)
+assert clone("select to_regprocedure('kavelyq_private.protect_stock()') is null and to_regclass('kavelyq_private.test_ledger') is not null")=='t'
+print('PASS stock guard rollback to checkpoint 10')
 fresh(eight)
 assert clone("select to_regclass('kavelyq_private.test_ledger') is null")=='t'
 assert clone("select to_regclass('kavelyq_private.orders') is null and to_regclass('kavelyq_private.withdrawals') is not null")=='t' and json.loads(clone(preflight))==report
