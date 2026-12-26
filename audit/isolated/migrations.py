@@ -99,6 +99,12 @@ print('PASS commerce and simulation ACLs, eight new RLS tables')
 ten=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
 clone((ROOT/'product/stock-integrity.pending.sql').read_text())
 assert clone("select not has_function_privilege('authenticated','kavelyq_private.protect_stock()','execute') and not has_function_privilege('anon','kavelyq_private.protect_stock()','execute')")=='t'
+eleven=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+clone((ROOT/'product/salon.pending.sql').read_text())
+assert clone("select not has_function_privilege('anon','public.salon_desk(jsonb)','execute') and has_function_privilege('authenticated','public.salon_desk(jsonb)','execute')")=='t'
+fresh(eleven)
+assert clone("select to_regclass('kavelyq_private.lot') is null and to_regprocedure('kavelyq_private.protect_stock()') is not null")=='t'
+print('PASS salon rollback to checkpoint 11')
 fresh(ten)
 assert clone("select to_regprocedure('kavelyq_private.protect_stock()') is null and to_regclass('kavelyq_private.test_ledger') is not null")=='t'
 print('PASS stock guard rollback to checkpoint 10')

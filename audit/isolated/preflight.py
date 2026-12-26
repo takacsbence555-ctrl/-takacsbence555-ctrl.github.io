@@ -18,3 +18,5 @@ subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'
 # Defer only receipt triggers until the invitation journey installs intake.
 fixture='\n'.join(line for line in (root/'product/simulation.pending.sql').read_text().splitlines() if ' on kavelyq_private.withdrawals ' not in line)
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=fixture.encode(),check=True)
+
+subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/salon.pending.sql').read_bytes(),check=True)

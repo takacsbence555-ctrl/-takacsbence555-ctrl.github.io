@@ -1,8 +1,8 @@
 begin;
 do $test$
-declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;
+declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;ticket uuid; room_id uuid;
 begin
- select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and not exists(select from kavelyq_private.test_ledger l where l.business_id=m.business_id) and (select count(*) from public.business_members mb where mb.user_id=m.user_id and mb.role in ('owner','manager'))=1 and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.material ma where ma.business_id=m.business_id) and exists(select from public.staff_services ss where ss.staff_id=s.id and ss.service_id=d.id) and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) order by m.business_id,s.id,d.id limit 1;
+ select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and not exists(select from kavelyq_private.resources where business_id=m.business_id) and not exists(select from kavelyq_private.test_ledger l where l.business_id=m.business_id) and (select count(*) from public.business_members mb where mb.user_id=m.user_id and mb.role in ('owner','manager'))=1 and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.material ma where ma.business_id=m.business_id) and exists(select from public.staff_services ss where ss.staff_id=s.id and ss.service_id=d.id) and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) order by m.business_id,s.id,d.id limit 1;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
  assert not has_function_privilege('anon','public.owner_operations(jsonb)','execute');
  assert not has_table_privilege('authenticated','kavelyq_private.pilot_terms','update');
@@ -121,6 +121,27 @@ begin
  chosen:=public.book_at_site(business_slug,employee_slug,service_slug,'2037-01-05','10:00','Test guest','qa@example.invalid',null,site);
  assert chosen->>'booking_id' is not null;
  execute 'reset role';
+ perform public.salon_desk(jsonb_build_object('op','resource','site',site,'kind','room','label','Test room'));
+ room_id:=(public.salon_desk('{}')#>>'{resources,0,id}')::uuid;
+ perform public.salon_desk(jsonb_build_object('op','offer','site',site,'service',sv,'enabled',true,'cents',3500,'resources',array[room_id]));
+ assert exists(select from kavelyq_private.busy where resource=room_id);
+ assert public.salon_desk(jsonb_build_object('op','bundle','site',site,'customer',cust,'staff',st,'start','2037-01-05T11:00','services',array[sv,sv]))->>'parts'='2';
+ assert (select count(*) from public.bookings x join kavelyq_private.visit g on x.id=g.booking where x.business_id=b and x.booked_price_cents=3500)=2;
+ update kavelyq_private.pilot_terms set waitlist=true where business_id=b;
+ insert into public.waitlist_requests(business_id,service_id,staff_id,display_name,email,date_from,date_to,contact_permission)
+ values(b,sv,st,'Synthetic wait','wait@example.invalid','2037-01-05','2037-01-05',true) returning manage_token into ticket;
+ update public.bookings set status='cancelled' where id=(chosen->>'booking_id')::uuid;
+ chosen:=public.waitlist_offer(ticket);
+ assert chosen->>'offer' is not null;
+ assert public.waitlist_offer(ticket,(chosen->>'offer')::uuid)->>'booking_id' is not null;
+ assert public.waitlist_offer(ticket)='{}'::jsonb;
+ perform public.owner_supply(jsonb_build_object('op','order','id',item,'version',6,'quantity',2));
+ payload:=jsonb_build_object('op','partial','order',public.salon_desk('{}')#>>'{stock,0,order,id}','item',item,'batch','QA','units',0.75,'version',6);
+ perform public.salon_desk(payload);
+ assert (public.salon_desk('{}')#>>'{stock,0,order,units}')::numeric=1.25;
+ perform public.salon_desk(payload||jsonb_build_object('op','waste','version',7,'lot',public.salon_desk('{}')#>>'{stock,0,lots,0,id}','units',0.25));
+ assert (public.salon_desk('{}')#>>'{stock,0,fifo}')::numeric=260;
+ assert (public.salon_desk('{}')#>>'{stock,0,average}')::numeric=260;
  update public.bookings set customer_id=null where id=bk;
  assert not exists(select from kavelyq_private.withdrawals where booking=bk);
 end $test$;
