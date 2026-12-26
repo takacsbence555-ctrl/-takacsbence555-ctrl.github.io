@@ -34,6 +34,23 @@ assert not {'unknown@example.invalid','expired@example.invalid'}.intersection(ad
 print('PASS local GoTrue unknown and expired denied, invitation consumed, returning OTP delivered to local sink')
 
 sql((root/'product/intake.pending.sql').read_text())
+sql('\n'.join(line for line in (root/'product/simulation.pending.sql').read_text().splitlines() if ' on kavelyq_private.withdrawals ' in line))
 sql((root/'audit/isolated/product.sql').read_text())
 print('PASS product closed intake, entitlement, withdrawal replay, site conflicts, cross-tenant staff and material ledger')
 print('PASS priority quota, fractional purchasing, valuation, recipe and weekly roster')
+
+# Independent PostgreSQL sessions. Use one of the disposable synthetic owners.
+from concurrent.futures import ThreadPoolExecutor
+tenant,user=sql("select business_id,user_id from public.business_members m where role='owner' and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) and (select count(*) from public.business_members where user_id=m.user_id and role in ('owner','manager'))=1 limit 1").split('|')
+sql(f"insert into kavelyq_private.model_policy(business_id,provider,allowance) values('{tenant}','fixture',3)")
+def claim(_):
+    return sql(f"""begin;
+    set local role authenticated;
+    select set_config('request.jwt.claims',jsonb_build_object('sub','{user}','role','authenticated')::text,true);
+    select public.owner_priority()->>'provider';
+    commit;""").splitlines()[-2]
+with ThreadPoolExecutor(max_workers=6) as pool:
+    results=list(pool.map(claim,range(12)))
+assert results.count('fixture')==3 and results.count('rules')==9,results
+sql(f"delete from kavelyq_private.model_policy where business_id='{tenant}'")
+print('PASS 12 independent connections competing for 3 daily model slots')

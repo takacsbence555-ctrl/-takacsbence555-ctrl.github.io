@@ -7,8 +7,9 @@ from recovery import db,query,manifest
 from age_recovery import checked,atomic_decrypt_for_drill
 ORDER=['audit/'+n+'.pending.sql' for n in ('definer-paths','owner-atomic-hours','notification-adapter','workspace','erasure','invitations')]+['product/operations.pending.sql','product/intake.pending.sql']
 
-def verify(sql,commerce=False):
-    if commerce: sql((ROOT/"ops/infra/commerce_acl.sql").read_text())
+def verify(sql,step):
+    if step>=10: sql((ROOT/'ops/infra/simulation_acl.sql').read_text())
+    if step>=9: sql((ROOT/"ops/infra/commerce_acl.sql").read_text())
     sql((ROOT/'ops/infra/acl.sql').read_text())
     rows=sql((ROOT/'ops/infra/preflight.sql').read_text())
     assert rows=='8|6|t|t|t|t|2|4',rows
@@ -47,9 +48,9 @@ def main():
             for key in identities: checked(['age-keygen','-o',str(key)])
             snapshots={}
             target=restore(dump('postgres'))
-            for step in range(10):
+            for step in range(11):
                 if step:
-                    path=ROOT/(ORDER+['product/commerce.pending.sql'])[step-1]
+                    path=ROOT/(ORDER+['product/commerce.pending.sql','product/simulation.pending.sql'])[step-1]
                     if step==8:
                         # Simulate transaction failure AFTER DDL; require clean rollback.
                         raw=path.read_text().rstrip()
@@ -59,15 +60,15 @@ def main():
                         else: raise AssertionError('failure expected')
                         assert execute(target,"select to_regclass('kavelyq_private.pilot_terms') is null")=='t'
                     execute(target,path.read_text())
-                if step not in (0,6,8,9): continue
+                if step not in (0,6,8,9,10): continue
                 key=identities[int(step>=8)]
                 recipient=checked(['age-keygen','-y',str(key)]).decode().strip()
                 enc=folder/f'{step}.age'
                 raw=dump(target)
                 subprocess.run(['age','-r',recipient,'-o',str(enc)],input=raw,check=True,stderr=subprocess.PIPE)
                 snapshots[step]=(enc,key,hashlib.sha256(enc.read_bytes()).digest(),manifest(target))
-                if step>=8: verify(lambda text:execute(target,text),step==9)
-            for step in [9,8,6,0]:
+                if step>=8: verify(lambda text:execute(target,text),step)
+            for step in [10,9,8,6,0]:
                 enc,key,pin,before=snapshots[step]
                 out=folder/f'{step}.dump'
                 bad=folder/'truncated'
@@ -79,12 +80,13 @@ def main():
                 assert atomic_decrypt_for_drill(key,enc,out)
                 restored=restore(out.read_bytes());out.unlink()
                 assert manifest(restored)==before
-                if step>=8: verify(lambda text:execute(restored,text),step==9)
-                assert execute(restored,"select to_regclass('kavelyq_private.orders') is not null")==("t" if step==9 else "f")
+                if step>=8: verify(lambda text:execute(restored,text),step)
+                assert execute(restored,"select to_regclass('kavelyq_private.sim_queue') is not null")==('t' if step==10 else 'f')
+                assert execute(restored,"select to_regclass('kavelyq_private.orders') is not null")==("t" if step>=9 else "f")
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_terms') is not null")==('t' if step>=8 else 'f')
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_invitations') is not null")==('t' if step>=6 else 'f')
                 print('PASS fresh restore stage',step,'tables',len(before['tables']),flush=True)
-            print('PASS 8 ordered commits + separate commerce, interrupted DDL, 4 encrypted checkpoints, 2 synthetic recipients, reverse recovery')
+            print('PASS 8 ordered commits + separate commerce and simulation, interrupted DDL, 5 encrypted checkpoints, 2 synthetic recipients, reverse recovery')
     finally:
         for name in owned: db(['dropdb','-U','postgres',name])
 if __name__=='__main__': main()

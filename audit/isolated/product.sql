@@ -1,8 +1,8 @@
 begin;
 do $test$
-declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid;
+declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;
 begin
- select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) limit 1;
+ select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.material ma where ma.business_id=m.business_id) and exists(select from public.staff_services ss where ss.staff_id=s.id and ss.service_id=d.id) and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) limit 1;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
  assert not has_function_privilege('anon','public.owner_operations(jsonb)','execute');
  assert not has_table_privilege('authenticated','kavelyq_private.pilot_terms','update');
@@ -44,6 +44,9 @@ begin
  perform public.owner_operations(jsonb_build_object('op','deny','staff',worker,'id',site));
  perform set_config('request.jwt.claims',jsonb_build_object('sub',worker,'role','authenticated')::text,true);
  assert public.staff_schedule()='[]'::jsonb;
+ begin perform public.owner_supply('{}');raise exception 'staff escalation';exception when insufficient_privilege then null;end;
+ begin perform public.owner_sandbox('{}');raise exception 'staff escalation';exception when insufficient_privilege then null;end;
+ begin perform public.owner_simulation(true,false);raise exception 'staff escalation';exception when insufficient_privilege then null;end;
  begin perform public.owner_priority();raise exception 'staff escalation';exception when insufficient_privilege then null;end;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
  assert (select amount from kavelyq_private.plans where id=item)=7;
@@ -54,7 +57,7 @@ begin
  select id into foreign_item from public.staff where business_id<>b limit 1;
  assert foreign_item is not null;
  begin perform public.owner_operations(payload||jsonb_build_object('staff',foreign_item));raise exception 'foreign employee';exception when raise_exception then assert sqlerrm='INVALID_ASSIGNMENT';end;
- assert public.get_public_booking_catalog((select public_slug from public.businesses where id=b))->>'site_booking'='true';
+ assert public.get_public_booking_catalog((select public_slug from public.businesses where id=b))->'business'->>'site_booking'='true';
  assert public.site_availability('nonexistent','unknown','unknown',current_date)='[]'::jsonb;
  begin perform public.owner_operations(payload||jsonb_build_object('start',(select x.starts_at at time zone y.timezone from public.bookings x join public.businesses y on x.business_id=y.id where x.id=bk),'end',(select x.ends_at at time zone y.timezone from public.bookings x join public.businesses y on x.business_id=y.id where x.id=bk)));raise exception 'moved';exception when raise_exception then assert sqlerrm='EXISTING_APPOINTMENT';end;
  insert into kavelyq_private.model_policy(business_id,provider,allowance) values(b,'local',1);
@@ -77,6 +80,40 @@ begin
  insert into public.bookings(business_id,staff_id,service_id,customer_id,starts_at,ends_at,source,status) values(b,st,sv,cust,now()-interval '2 days',now()-interval '47 hours','owner','completed');
  assert (select amount from kavelyq_private.plans where id=item)=6;
  assert (public.owner_supply('{}')#>>'{materials,0,value}')::int=240;
+ assert not has_function_privilege('anon','public.owner_sandbox(jsonb)','execute');
+ assert not has_table_privilege('authenticated','kavelyq_private.test_ledger','insert');
+ perform public.owner_sandbox('{"op":"start","code":"team","revision":0}');
+ begin perform public.owner_sandbox('{"op":"settle","revision":0}');raise exception 'replay';exception when raise_exception then assert sqlerrm='STALE';end;
+ perform public.owner_sandbox('{"op":"fail","revision":1}');
+ perform public.owner_sandbox('{"op":"settle","revision":2}');
+ assert (public.owner_sandbox('{}')->>'entitled')::boolean;
+ perform public.owner_sandbox('{"op":"cancel","revision":3}');
+ perform public.owner_sandbox('{"op":"resume","revision":4}');
+ assert jsonb_array_length(public.owner_sandbox('{}')->'documents')=5;
+ update public.customers set marketing_consent=true,email='qa@example.invalid',next_due_at=now()-interval '2 days' where id=cust;
+ perform public.owner_simulation(true,true);
+ assert exists(select from kavelyq_private.sim_queue where subject=cust and state='retry');
+ update public.customers set marketing_consent=false where id=cust;
+ assert not exists(select from kavelyq_private.sim_queue where subject=cust);
+ update public.customers set marketing_consent=true where id=cust;
+ perform public.owner_simulation(true,false);
+ assert exists(select from kavelyq_private.sim_queue where subject=cust and state='simulated');
+ assert not exists(select from kavelyq_private.sim_queue where subject=bk and kind='withdrawal' and state='simulated');
+ -- Public API exercise on a known future Monday, with synthetic fixtures only.
+ select public_slug into business_slug from public.businesses where id=b;
+ select public_slug into employee_slug from public.staff where id=st;
+ select public_slug into service_slug from public.services where id=sv;
+ insert into public.staff_services(staff_id,service_id) values(st,sv) on conflict do nothing;
+ delete from public.working_hours where staff_id=st and weekday=1;
+ insert into public.working_hours(staff_id,weekday,start_time,end_time) values(st,1,'10:00','16:00');
+ update public.services set duration_minutes=30 where id=sv;
+ execute 'set local role anon';
+ chosen:=public.site_availability(business_slug,employee_slug,service_slug,'2037-01-05')->0;
+ assert (chosen->>'site')::uuid=site and chosen->>'time'='10:00';
+ begin perform public.book_at_site(business_slug,employee_slug,service_slug,'2037-01-05','10:00','Test guest','qa@example.invalid',null,null);raise exception 'wrong site';exception when raise_exception then assert sqlerrm='SITE_CHANGED';end;
+ chosen:=public.book_at_site(business_slug,employee_slug,service_slug,'2037-01-05','10:00','Test guest','qa@example.invalid',null,site);
+ assert chosen->>'booking_id' is not null;
+ execute 'reset role';
  update public.bookings set customer_id=null where id=bk;
  assert not exists(select from kavelyq_private.withdrawals where booking=bk);
 end $test$;
