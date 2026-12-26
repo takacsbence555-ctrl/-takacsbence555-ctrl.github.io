@@ -54,6 +54,9 @@ begin
  select id into foreign_item from public.staff where business_id<>b limit 1;
  assert foreign_item is not null;
  begin perform public.owner_operations(payload||jsonb_build_object('staff',foreign_item));raise exception 'foreign employee';exception when raise_exception then assert sqlerrm='INVALID_ASSIGNMENT';end;
+ assert public.get_public_booking_catalog((select public_slug from public.businesses where id=b))->>'site_booking'='true';
+ assert public.site_availability('nonexistent','unknown','unknown',current_date)='[]'::jsonb;
+ begin perform public.owner_operations(payload||jsonb_build_object('start',(select x.starts_at at time zone y.timezone from public.bookings x join public.businesses y on x.business_id=y.id where x.id=bk),'end',(select x.ends_at at time zone y.timezone from public.bookings x join public.businesses y on x.business_id=y.id where x.id=bk)));raise exception 'moved';exception when raise_exception then assert sqlerrm='EXISTING_APPOINTMENT';end;
  insert into kavelyq_private.model_policy(business_id,provider,allowance) values(b,'local',1);
  assert public.owner_priority()->>'provider'='local';
  assert public.owner_priority()->>'provider'='rules';

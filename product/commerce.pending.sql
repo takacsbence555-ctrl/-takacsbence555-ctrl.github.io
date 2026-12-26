@@ -161,5 +161,50 @@ revoke all on function public.owner_priority() from public,anon;
 grant execute on function public.owner_priority() to authenticated;
 revoke all on function public.owner_supply(jsonb) from public,anon;
 grant execute on function public.owner_supply(jsonb) to authenticated;
+-- Site-aware guest booking. No changes to the first eight files.
+create function kavelyq_private.site_at(b uuid,s uuid,t timestamptz) returns uuid language sql stable security definer set search_path='' as $$
+ select site from kavelyq_private.site_shifts where business_id=b and staff=s and begins<=t and finishes>t
+$$;
+create function public.site_availability(p_business_slug text,p_staff_slug text,p_service_slug text,p_date date)
+returns jsonb language sql stable security definer set search_path='' as $$
+ select coalesce(jsonb_agg(jsonb_build_object('time',slot,'site',l.id,'label',l.label) order by slot),'[]')
+ from public.businesses b join public.staff s on s.business_id=b.id and s.public_slug=p_staff_slug and s.active
+ join public.services v on v.business_id=b.id and v.public_slug=p_service_slug and v.active
+ cross join lateral jsonb_array_elements_text(public.get_public_availability(p_business_slug,p_staff_slug,p_service_slug,p_date)) a(slot)
+ cross join lateral (select (p_date+slot::time) at time zone b.timezone as ts) t
+ left join kavelyq_private.plans l on l.business_id=b.id and l.id=kavelyq_private.site_at(b.id,s.id,t.ts)
+ where b.public_slug=p_business_slug and not exists(select from kavelyq_private.site_shifts h where h.staff=s.id and h.business_id=b.id and h.begins<t.ts+make_interval(mins=>v.duration_minutes) and h.finishes>t.ts and (h.begins>t.ts or h.finishes<t.ts+make_interval(mins=>v.duration_minutes)))
+$$;
+create function public.book_at_site(p_business_slug text,p_staff_slug text,p_service_slug text,p_date date,p_time time,p_display_name text,p_email text,p_phone text,p_site uuid) returns jsonb language plpgsql security definer set search_path='' as $$
+declare b uuid; r jsonb;
+begin
+ select id into strict b from public.businesses where public_slug=p_business_slug;
+ perform pg_advisory_xact_lock(hashtextextended(b::text,0));
+ if not exists(select from jsonb_array_elements(public.site_availability(p_business_slug,p_staff_slug,p_service_slug,p_date)) x
+ where (x->>'time')::time=p_time and (x->>'site')::uuid is not distinct from p_site) then raise exception 'SITE_CHANGED';end if;
+ r:=public.create_public_booking_local_v2(p_business_slug,p_staff_slug,p_service_slug,p_date,p_time,p_display_name,p_email,p_phone);
+ return r||jsonb_build_object('site',p_site);
+end $$;
+revoke all on function public.site_availability(text,text,text,date),public.book_at_site(text,text,text,date,time,text,text,text,uuid) from public;
+grant execute on function public.site_availability(text,text,text,date),public.book_at_site(text,text,text,date,time,text,text,text,uuid) to anon,authenticated;
+create function kavelyq_private.keep_site() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if tg_table_name='site_shifts' then
+ if exists(select from public.bookings x where x.business_id=new.business_id and x.staff_id=new.staff and x.status<>'cancelled' and x.starts_at<new.finishes and x.ends_at>new.begins) then raise exception 'EXISTING_APPOINTMENT';end if;
+ elsif new.status in ('confirmed','pending') then
+ perform pg_advisory_xact_lock(hashtextextended(new.business_id::text,0));
+ if kavelyq_private.site_at(old.business_id,old.staff_id,old.starts_at) is distinct from kavelyq_private.site_at(new.business_id,new.staff_id,new.starts_at) then raise exception 'SITE_CHANGED';end if;
+ end if;
+ return new;
+end $$;
+create trigger preserve_site before update of staff_id,starts_at on public.bookings for each row execute function kavelyq_private.keep_site();
+create trigger prevent_reassignment before insert on kavelyq_private.site_shifts for each row execute function kavelyq_private.keep_site();
+revoke all on function kavelyq_private.keep_site(),kavelyq_private.site_at(uuid,uuid,timestamptz) from public,anon,authenticated;
+do $patch$
+declare f text:=pg_get_functiondef('public.get_public_booking_catalog(text)'::regprocedure);
+begin
+ if position('''business_type'',b.business_type' in f)=0 then raise exception 'CATALOG_DRIFT';end if;
+ execute replace(f,'''business_type'',b.business_type','''site_booking'',true,''business_type'',b.business_type');
+end $patch$;
 notify pgrst,'reload schema';
 commit;

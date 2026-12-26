@@ -10,3 +10,7 @@ print('PASS read-only schema preflight: required signatures, RLS, client grants,
 
 # Install product scheduling after the baseline checks, in disposable Compose only.
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/operations.pending.sql').read_bytes(),check=True)
+
+# Also exercise the independent supply extension before invitation enforcement for UI onboarding.
+# The clone rehearsal installs this same file AFTER all eight, including intake.
+subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/commerce.pending.sql').read_bytes(),check=True)
