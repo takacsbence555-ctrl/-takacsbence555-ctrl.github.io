@@ -1,0 +1,73 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const env={NELA_SUPABASE_URL:'https://'+ 'b'.repeat(20)+'.supabase.co',NELA_PUBLISHABLE_KEY:'test',NELA_MODEL:'local'};
+const req=(token='Bearer isolated-example',opts={})=>new Request('https://test.invalid/api/owner-priority',{method:'POST',headers:{Authorization:token},...opts});
+async function run(input,provider='local',status=200,config=env){
+ const {handle}=await import('../server/owner-priority.mjs');
+ const calls=[];
+ const res=await handle(input,config,async(url,o)=>{
+  calls.push([url,o]);
+  if(url.endsWith('/user'))return Response.json({id:'id'});
+  if(url.endsWith('/owner_priority'))return Response.json({provider,facts:{upcoming:987,email:'sensitive',missingPrices:1}},{status});
+  if(url.includes('cloudflare'))return Response.json({output:[{type:'message',content:[{type:'output_text',text:'{"priority":"verify_prices"}'}]}]});
+  return Response.json({done:true,response:'{"priority":"check_capacity"}'});
+ });
+ return {status:res.status,data:await res.json(),calls};
+}
+test('reject anonymous, body override, denied role',async()=>{
+ assert.equal((await run(req(''))).status,401);
+ assert.equal((await run(req(undefined,{body:'{}'}))).calls.length,0);
+ assert.equal((await run(req(),'local',403)).status,403);
+});
+test('only allowlisted numbers to local model and no identity',async()=>{
+ const x=await run(req());assert.equal(x.data.source,'model');assert.equal(x.data.requiresApproval,true);
+ assert.doesNotMatch(JSON.stringify(x.calls[2]),/isolated-example|sensitive/);
+ assert.equal((await run(req(),'rules')).calls.length,2);
+});
+test('fixture cannot influence real decisions or transmit data',async()=>{
+ const x=await run(req(),'fixture',200,{...env,NELA_MODEL:'fixture',CF_FREE_FIXTURE:'yes',CF_ACCOUNT:'a'.repeat(32),CF_AI_TOKEN:'dummy'});
+ assert.equal(x.data.source,'rules');assert.equal(x.data.fixture,true);
+ assert.doesNotMatch(JSON.stringify(x.calls[2]),/987|sensitive|isolated-example/);
+});
+test('Netlify entrypoint fails closed without approved host and project',async()=>{
+ const {default:endpoint}=await import('../netlify/functions/owner-priority.mjs');
+ assert.equal((await endpoint(req())).status,503);
+});
+test('topic route uses numeric history only and ignores model commands',async()=>{
+ const {handle}=await import('../server/owner-priority.mjs');
+ const ask=topic=>req(undefined,{headers:{Authorization:'Bearer isolated-example','X-Nela-Topic':topic}});
+ let prompt;
+ const fake=async(url,o)=>{
+  if(url.endsWith('/user'))return Response.json({id:'owner'});
+  if(url.endsWith('/owner_priority'))return Response.json({provider:'local'});
+  if(url.endsWith('/business_tools'))return Response.json([8,10].map(revenue=>({topic:'revenue',facts:{revenue,email:'sensitive'}})));
+  prompt=JSON.stringify(o);
+  return Response.json({done:true,response:JSON.stringify({analysis:'Check the mix of visits.',choice:1})});
+ };
+ assert.equal((await handle(ask('execute'),env,fake)).status,400);
+ const d=await (await handle(ask('revenue'),env,fake)).json();
+ assert.equal(d.delta,-2);assert.equal(d.source,'model');assert.equal(d.requiresApproval,true);
+ assert.doesNotMatch(prompt,/isolated-example|sensitive|owner@/);
+ const {analyse}=await import('../server/analysis.mjs');
+ for(const answer of [{analysis:'<script>test</script>',choice:0},{choice:2,analysis:'Invalid value'},{choice:1,analysis:'Invalid payload',execute:true}]){
+  assert.equal((await analyse('inventory',[{topic:'inventory',facts:{inventory:0}}],async()=>answer)).source,'rules');
+ }
+});
+test('simulated provider binds tenant, deduplicates, caps refunds and never settles',()=>{
+ const {processor}=require('../server/test-register.cjs');
+ const charge=processor('test_a'),p={business:'test_a',key:'sim_a',kind:'deposit',cents:300};
+ assert.equal(charge(p).settled,false);assert.equal(charge(p),charge(p));
+ assert.throws(()=>charge({...p,cents:100}));assert.throws(()=>charge({...p,business:'test_b'}));
+ const refund={...p,key:'sim_b',kind:'refund',cents:200,reference:p.key};
+ charge(refund);assert.throws(()=>charge({...refund,key:'sim_c'}));
+ assert.equal(processor('test_a','declined')({...p,kind:'no_show'}).status,'declined');
+ assert.throws(()=>processor('test_a','offline')(p));assert.throws(()=>processor('test_a','live'));
+});
+test('draft separates tax groups and reverses rounding on credit documents',()=>{
+ const {draft}=require('../server/test-register.cjs');
+ const issuer={name:'Test',address:'Sample 1',uid:'ATU12345678'};
+ const p={issuer,recipient:issuer,sequence:1,issued:'2026-12-26',performed:'2026-12-25',rates:[1000,2000],lines:[{name:'Service',count:1,unitCents:1200,bps:2000},{name:'Item',count:2,unitCents:550,bps:1000}]};
+ const d=draft(p);assert.equal(d.gross,2300);assert.equal(d.fiscalized,false);
+ assert.deepEqual(d.totals.map(x=>x.tax),[200,100]);
+ assert.equal(draft({...p,sequence:2,original:d.number}).gross,-2300);
+ assert.throws(()=>draft({...p,rates:[1000]}));assert.throws(()=>draft({...p,issued:'2026-02-31'}));
+});

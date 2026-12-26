@@ -5,29 +5,19 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <meta name="theme-color" content="#101114" />
-    <title>KAVELYQ — AI Revenue Operator for Beauty & Wellness Businesses</title>
+    <title>NELAVUDARI — AI Revenue Operator for Beauty & Wellness Businesses</title>
     <meta
       name="description"
-      content="KAVELYQ helps hair, beauty, nails and wellness studios recover missed bookings and grow repeat revenue."
+      content="NELAVUDARI helps hair, beauty, nails and wellness studios recover missed bookings and grow repeat revenue."
     />
-    <script>
-window.__pendingModule="home";
-window.__openModule=function(id){
-  window.__pendingModule=id;
-  if(typeof window.renderModule==="function"){ window.renderModule(id); }
-  document.querySelectorAll("[data-module]").forEach(function(b){b.classList.toggle("active",b.dataset.module===id)});
-};
-window.__guestLang=function(lang){
-  if(typeof window.applyGuestLanguage==="function") window.applyGuestLanguage(lang);
-};
-</script>
-    <link rel="stylesheet" href="style.css?v=readiness-2" />
+    <style>.brand-tail{font-size:.64em;font-weight:500;letter-spacing:.04em}</style>
+    <link rel="stylesheet" href="style.css?v=pilot-7" />
   </head>
   <body><section class="sales-entry" id="salesEntry">
   <div class="sales-entry-inner">
-    <small>KAVELYQ · AI REVENUE OPERATOR FOR SERVICE BUSINESSES</small>
+    <small>NELA<b class="brand-tail">VUDARI</b> · AI REVENUE OPERATOR FOR SERVICE BUSINESSES</small>
     <h1>Find the revenue<br><em>your studio is missing.</em></h1>
-    <p>KAVELYQ helps hair, makeup, nail, lash and wellness studios spot empty appointments, reconnect with clients and recover missed revenue.</p>
+    <p>NELAVUDARI helps hair, makeup, nail, lash and wellness studios spot empty appointments, reconnect with clients and recover missed revenue.</p>
     <div class="sales-industry-selector" aria-label="Choose a demo business type" style="margin:22px 0;padding:18px;border:1px solid rgba(255,255,255,.2);border-radius:14px">
       <label for="salesIndustry" style="display:block;margin-bottom:9px;font-size:13px">EXPLORE A STUDIO TYPE</label>
       <select id="salesIndustry" style="width:100%;padding:12px;border-radius:8px;background:#202125;color:white;border:1px solid #777">
@@ -41,7 +31,7 @@ window.__guestLang=function(lang){
       <div><small>DEMO MONTHLY TARGET</small><b>€25,000</b></div>
       <div><small>FORECAST</small><b>€23,680</b></div>
       <div class="sales-gap"><small>REVENUE GAP</small><b>−€1,320</b></div>
-      <button class="sales-upside sales-plan-card" type="button" aria-label="Open the KAVELYQ revenue plan" onclick="document.getElementById('salesEntry').classList.add('hidden');document.querySelector('[data-view=hq]').click();document.querySelector('[data-module=operator]')?.click()"><small>KAVELYQ PLAN</small><b>+€1,500</b><span>Open plan →</span></button>
+      <button class="sales-upside sales-plan-card" type="button" aria-label="Open the NELAVUDARI revenue plan" data-preview-plan><small>NELAVUDARI PLAN</small><b>+€1,500</b><span>Open plan →</span></button>
     </div>
     <div class="sales-proof">
       <div><b>01</b><span>Find lost revenue</span></div>
@@ -49,10 +39,10 @@ window.__guestLang=function(lang){
       <div><b>03</b><span>Approve the plan</span></div>
       <div><b>04</b><span>Measure the impact</span></div>
     </div>
-    <div class="sales-mobile-cta"><button type="button" onclick="document.getElementById('salesEntry').classList.add('hidden');document.querySelector('[data-view=hq]').click();document.querySelector('[data-module=operator]')?.click()">See the revenue plan →</button></div>
+    <div class="sales-mobile-cta"><button type="button" data-preview-plan>See the revenue plan →</button></div>
     <div class="sales-actions">
-      <button class="sales-primary" type="button" onclick="document.getElementById('salesEntry').classList.add('hidden');document.querySelector('[data-view=hq]').click();document.querySelector('[data-module=operator]')?.click()">See how KAVELYQ finds +€1,500 →</button>
-      <button class="sales-secondary" type="button" onclick="document.getElementById('salesEntry').classList.add('hidden');document.querySelector('[data-view=booking]').click()">Try guest booking</button>
+      <button class="sales-primary" type="button" data-preview-plan>See how NELAVUDARI finds +€1,500 →</button>
+      <button class="sales-secondary" type="button" data-preview-guest>Try guest booking</button>
     <button class="sales-secondary pilot-cta" type="button" data-action="start-pilot">Start 14-day free trial</button>
     </div>
     <p class="sales-note">PROPOSED PLANS: ESSENTIAL £19/MONTH · INTELLIGENCE £39/MONTH · LIVE BILLING DISABLED</p>
@@ -60,12 +50,12 @@ window.__guestLang=function(lang){
 </section>
     <header class="demo-header">
       <a class="demo-logo" href="/"
-        ><span>K</span>
-        <div>KAVELYQ<small>BUSINESS MANAGEMENT · DEMO</small></div></a
+        ><span>N</span>
+        <div>NELA<b class="brand-tail">VUDARI</b><small>BUSINESS MANAGEMENT · DEMO</small></div></a
       >
       <nav class="view-switch" aria-label="Demo views">
-        <button data-view="booking" type="button" onclick="document.querySelectorAll('.view').forEach(v=>v.classList.toggle('hidden',v.id!=='booking'));document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view==='booking'))">Guest Booking</button>
-        <button class="active" data-view="hq" type="button" onclick="document.querySelectorAll('.view').forEach(v=>v.classList.toggle('hidden',v.id!=='hq'));document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view==='hq'))">Owner OS</button>
+        <button data-view="booking" type="button">Guest Booking</button>
+        <button class="active" data-view="hq" type="button">Owner OS</button>
       </nav>
       <div class="live-pill"><i></i> Demo active</div>
     </header>
@@ -84,7 +74,7 @@ window.__guestLang=function(lang){
         </header>
         <div class="booking-layout">
           <section class="booking-main">
-            <div class="booking-kicker">ONLINE BOOKING · POWERED BY KAVELYQ</div>
+            <div class="booking-kicker">ONLINE BOOKING · POWERED BY NELAVUDARI</div>
             <h1 id="previewBookingTitle">Look sharp.<br /><em>Book your cut.</em></h1><p class="booking-lead" id="previewBookingLead">Pick a service, choose your barber and find a time that works for you.</p>
             <div id="bookStep1" class="book-step">
               <div class="section-title">
@@ -221,7 +211,7 @@ window.__guestLang=function(lang){
                 <span class="safe">SECURE BOOKING</span>
               </div>
               <div class="social-login">
-                <button type="button" data-action="guest-auth-info" aria-label="Sign-in availability">● Apple · Demo</button><button type="button" data-action="guest-auth-info" aria-label="Sign-in availability">G Google · Demo</button>
+                <button type="button" data-action="guest-auth-info">● Apple · Demo</button><button type="button" data-action="guest-auth-info">G Google · Demo</button>
               </div>
               <div class="or"><span>or book without an account</span></div>
               <div class="form-grid">
@@ -252,7 +242,7 @@ window.__guestLang=function(lang){
           </section>
           <aside class="booking-summary">
             <div class="summary-visual">
-              <span>KAVELYQ</span><small>ONLINE BOOKING</small>
+              <span>NELA<b class="brand-tail">VUDARI</b></span><small>ONLINE BOOKING</small>
             </div>
             <h3>Your booking</h3>
             <div class="sum-row">
@@ -285,49 +275,49 @@ window.__guestLang=function(lang){
     </main>
 
     <main id="hq" class="view">
-      <section id="ownerAuthGate" class="owner-auth-gate"><div class="owner-auth-card"><small>KAVELYQ PRO · 14-DAY FREE TRIAL</small><h1>Run your business with Kavelyq.</h1><p>Proposed plans: Essential £19/month and Intelligence £39/month. Live billing is disabled. Existing owners can sign in with a secure magic link.</p><label>Email<input id="ownerEmail" type="email" autocomplete="email" placeholder="owner@example.com"></label><button id="ownerLoginBtn" class="primary" type="button">Send secure sign-in link</button><span id="ownerAuthStatus"></span><button id="ownerDemoBtn" class="secondary" type="button">Continue with demo Owner OS</button><div class="owner-trial-signup"><span>NEW TO KAVELYQ?</span><button id="ownerTrialBtn" class="secondary" type="button">Start 14-day free trial</button></div></div></section>
+      <section id="ownerAuthGate" class="owner-auth-gate"><div class="owner-auth-card"><small>NELAVUDARI PRO · 14-DAY FREE TRIAL</small><h1>Run your business with NELAVUDARI.</h1><p>Proposed plans: Essential £19/month and Intelligence £39/month. Live billing is disabled. Existing owners can sign in with a secure magic link.</p><label>Email<input id="ownerEmail" type="email" autocomplete="email" placeholder="owner@example.com"></label><button id="ownerLoginBtn" class="primary" type="button">Send secure sign-in link</button><span id="ownerAuthStatus" role="status"></span><button id="ownerAuthCancel" class="secondary hidden" type="button">Sign out</button><button id="ownerDemoBtn" class="secondary" type="button">Continue with demo Owner OS</button><div class="owner-trial-signup"><span>NEW TO NELAVUDARI?</span><button id="ownerTrialBtn" class="secondary" type="button">Start 14-day free trial</button></div></div></section>
       <div id="ownerAppShell" class="app-shell hidden">
         <aside class="sidebar">
           <div class="brand">
-            <span>K</span>
-            <div>KAVELYQ<small>AI BUSINESS OS</small></div>
+            <span>N</span>
+            <div>NELA<b class="brand-tail">VUDARI</b><small>AI BUSINESS OS</small></div>
           </div>
           <nav id="sideNav">
-            <button class="active" data-module="home" onclick="window.__openModule('home')">
+            <button class="active" data-module="home">
               <span>⌂</span>Home
             </button>
-            <button data-module="operator" onclick="window.__openModule('operator')">
+            <button data-module="operator">
               <span>✦</span>AI Operator<i class="ai-dot"></i>
             </button>
-            <button data-module="live" onclick="window.__openModule('live')"><span>◉</span>Live Business</button>
-            <button data-module="calendar" onclick="window.__openModule('calendar')">
+            <button data-module="live"><span>◉</span>Live Business</button>
+            <button data-module="calendar">
               <span>▦</span>Calendar<i>17</i>
             </button>
-            <button data-module="customers" onclick="window.__openModule('customers')">
+            <button data-module="customers">
               <span>◎</span>Customer Intel
             </button>
-            <button data-module="staff" onclick="window.__openModule('staff')"><span>♙</span>Staff Intel</button>
+            <button data-module="staff"><span>♙</span>Staff Intel</button>
             <div class="nav-label">CONTROL</div>
-            <button data-module="goals" onclick="window.__openModule('goals')"><span>◇</span>Goals</button>
-            <button data-module="autopilot" onclick="window.__openModule('autopilot')"><span>⚡</span>Autopilot</button>
-            <button data-module="memory" onclick="window.__openModule('memory')"><span>◌</span>Business Memory</button>
-            <button data-module="simulator" onclick="window.__openModule('simulator')"><span>⌁</span>Simulator</button>
+            <button data-module="goals"><span>◇</span>Goals</button>
+            <button data-module="autopilot"><span>⚡</span>Autopilot</button>
+            <button data-module="memory"><span>◌</span>Business Memory</button>
+            <button data-module="simulator"><span>⌁</span>Simulator</button>
             <div class="nav-label">BUSINESS CORE</div>
-            <button data-module="core" onclick="window.__openModule('core')">
+            <button data-module="core">
               <span>▤</span>Business Core<i class="core-count">42</i>
             </button>
-            <button data-module="money" onclick="window.__openModule('money')"><span>€</span>Money</button>
-            <button data-module="grow" onclick="window.__openModule('grow')">
+            <button data-module="money"><span>€</span>Money</button>
+            <button data-module="grow">
               <span>↗</span>Grow<i class="pink">3</i>
             </button>
-            <button data-module="inventory" onclick="window.__openModule('inventory')">
+            <button data-module="inventory">
               <span>□</span>Inventory<i class="warn">2</i>
             </button>
-            <button data-module="locations" onclick="window.__openModule('locations')"><span>⌖</span>Locations</button>
+            <button data-module="locations"><span>⌖</span>Locations</button>
             <div class="nav-label">ACCOUNTABILITY</div>
-            <button data-module="impact" onclick="window.__openModule('impact')"><span>↗</span>Impact</button>
-            <button data-module="decisions" onclick="window.__openModule('decisions')"><span>≡</span>Decision Log</button>
-            <button data-module="settings" onclick="window.__openModule('settings')"><span>⚙</span>Settings</button>
+            <button data-module="impact"><span>↗</span>Impact</button>
+            <button data-module="decisions"><span>≡</span>Decision Log</button>
+            <button data-module="settings"><span>⚙</span>Settings</button>
           </nav>
           <div class="sidebar-foot">
             <div class="owner">
@@ -344,6 +334,7 @@ window.__guestLang=function(lang){
               <p id="pageSub">Executive overview · September 2026</p>
             </div>
             <div class="head-actions">
+              <button id="ownerSignOutMobile" class="mobile-owner-signout secondary small" type="button" aria-label="Sign out">Sign out</button>
               <button class="search">
                 ⌕ <span>Search</span><kbd>⌘ K</kbd></button
               ><button class="icon-btn" aria-label="Notifications">
@@ -368,8 +359,8 @@ window.__guestLang=function(lang){
       <span>✓</span>
       <div><b id="toastTitle">Done</b><small id="toastText"></small></div>
     </div>
-    <script src="product-core.js?v=completion-4"></script>
-    <script src="app.js?v=completion-4"></script>
+    <script src="product-core.js?v=pilot-6"></script>
+    <script src="app.js?v=pilot-6"></script>
     <script src="multi-industry-preview.js?v=completion"></script>
   </body>
 </html>
