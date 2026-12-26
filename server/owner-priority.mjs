@@ -1,3 +1,4 @@
+import {analyse,allowed,localAnalysis} from './analysis.mjs';
 import runtime from './product-runtime.cjs';
 import adapters from './pilot-adapters.cjs';
 
@@ -22,6 +23,8 @@ export async function handle(req,env=process.env,request=fetch){
  const token=req.headers.get('authorization')||'';
  if(!/^Bearer [A-Za-z0-9_.-]{10,4096}$/.test(token))return reply(401,{error:'authentication'});
  if(req.body||req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return reply(403,{error:'request'});
+ const topic=req.headers.get('x-nela-topic');
+ if(topic!==null&&!allowed(topic))return reply(400,{error:'topic'});
  const base=env.NELA_SUPABASE_URL;
  if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(base||'')||!env.NELA_PUBLISHABLE_KEY)return reply(503,{error:'configuration'});
  const headers={Authorization:token,apikey:env.NELA_PUBLISHABLE_KEY,'Content-Type':'application/json'};
@@ -31,6 +34,11 @@ export async function handle(req,env=process.env,request=fetch){
   const r=await request(base+'/rest/v1/rpc/owner_priority',{method:'POST',redirect:'error',headers,body:'{}',signal:AbortSignal.timeout(4500)});
   if(!r.ok)return reply(r.status===403||r.status===401?403:503,{error:'unavailable'});
   const {provider,facts}=await r.json();
+  if(topic){
+   const history=await request(base+'/rest/v1/rpc/business_tools',{method:'POST',redirect:'error',headers,body:'{"p":{ "op":"history" }}',signal:AbortSignal.timeout(3000)});
+   if(!history.ok)return reply(403,{error:'access'});
+   return reply(200,await analyse(topic,await history.json(),provider==='local'&&env.NELA_MODEL==='local'?localAnalysis(request):null));
+  }
   if(provider==='fixture'&&env.NELA_MODEL==='fixture'){
    const demo=await adapters.advise({upcoming:3,missingPrices:2},{enabled:true,provider:{generate:cloudFixture(env,request)}});
    return reply(200,{...await adapters.advise(facts),fixture:demo.source==='model'});

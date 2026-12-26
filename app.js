@@ -216,6 +216,15 @@ async function openDesk(){
    const d=await ownerRpc('business_tools',{p:{}});
    if(!current()||a?.business!==business||d?.business!==business)throw Error();
    render(a,d);status.textContent=p?'Recorded. No external actions.':'';
+   if(p?.op==='analyse'){
+    try{
+     const r=await fetch('/api/owner-priority',{method:'POST',headers:{Authorization:'Bearer '+ownerAccessToken,'X-Nela-Topic':p.topic},credentials:'omit',redirect:'error',signal:AbortSignal.timeout(14000)});
+     if(!r.ok)throw Error();
+     const result=await r.json();
+     if(!current()||result.topic!==p.topic||result.value!==d.memory[0]?.facts[p.topic]||result.requiresApproval!==true)throw Error();
+     status.textContent=(result.source==='model'?'Local model · '+result.analysis:'Rules')+' · '+result.suggestion+'. Owner review required. Nothing executed.';
+    }catch{if(current())status.textContent='Recorded. Server advice unavailable. Local rules shown.';}
+   }
   }catch{if(current())status.textContent='Not confirmed. Check owner access, data and availability. Reopen to refresh before retrying.';}
   finally{busy=false;box.removeAttribute('aria-busy');}
  }
@@ -1801,7 +1810,8 @@ async function refreshLiveAvailability(){
 }
 async function createLiveBooking(guestName,guestPhone,guestEmail){
   if(!bookingCatalogReady||!selectedServiceSlug()||!selectedBookingStaffSlug)throw new Error("SELECTION_EXPIRED");
-  return await supabaseRpc(!siteBooking?"create_public_booking_local_v2":"book_at_site",{...(!siteBooking?{}:{p_site:selectedSiteSlot?.site||null}),p_business_slug:BOOKING_BUSINESS,p_staff_slug:(selectedBookingStaffSlug||selectedStaffSlug()),p_service_slug:selectedServiceSlug(),p_date:bookingDate,p_time:state.time+":00",p_display_name:guestName,p_email:guestEmail||null,p_phone:guestPhone});
+  const quoted=siteBooking&&Number.isInteger(selectedSiteSlot?.cents);
+  return await supabaseRpc(!siteBooking?"create_public_booking_local_v2":quoted?"book_quoted":"book_at_site",{...(quoted?{p_cents:selectedSiteSlot.cents}:{}),...(!siteBooking?{}:{p_site:selectedSiteSlot?.site||null}),p_business_slug:BOOKING_BUSINESS,p_staff_slug:(selectedBookingStaffSlug||selectedStaffSlug()),p_service_slug:selectedServiceSlug(),p_date:bookingDate,p_time:state.time+":00",p_display_name:guestName,p_email:guestEmail||null,p_phone:guestPhone});
 }
 
 let ownerAccessToken=null, ownerDashboardData=null, ownerMetrics=null, ownerCrm=[], ownerRebooking=[], ownerOnboarding=null, ownerSubscription=null, ownerBusinessSettings=null, ownerSetup=null, ownerDemoMode=false;
@@ -1851,7 +1861,12 @@ async function resumeOwnerSignIn(){
    showOwnerGate('Assigned site schedule');
    const roster=document.createElement('section');roster.id='staffSchedule';
    roster.innerHTML='<h2>Upcoming shifts</h2>'+(shifts.map(h=>'<p>'+escLive(h.site)+' · '+escLive(h.staff)+' · '+escLive(new Date(h.start).toLocaleString('en-GB',{timeZone:h.zone}))+' – '+escLive(new Date(h.end).toLocaleString('en-GB',{timeZone:h.zone}))+' · '+escLive(h.zone)+'</p>').join('')||'<p>No assigned shifts.</p>');
-   $('#ownerAuthStatus').after(roster);return;
+   $('#ownerAuthStatus').after(roster);
+   try{
+    const rows=await ownerRpc('staff_capacity',{});
+    if(epoch===ownerSessionEpoch&&roster.isConnected)roster.insertAdjacentHTML('beforeend','<h2>Reserved slots · next 14 days</h2>'+rows.map(h=>'<p>'+escLive(h.site)+' · '+escLive(h.staff)+' · '+escLive(new Date(h.begins).toLocaleString('en-GB',{timeZone:h.zone}))+' – '+escLive(new Date(h.finishes).toLocaleString('en-GB',{timeZone:h.zone}))+' · '+escLive(h.zone)+'</p>').join(''));
+   }catch{/* An older installation can still display shifts. */}
+   return;
   }
   if(roles.length){expireOwnerSession('This account does not have Owner access. Contact your business owner.');return;}
   showOwnerGate('Sign-in verified. Create your business to continue.');openBusinessSetup();
@@ -2818,7 +2833,7 @@ async function openIntelligenceReview(){
  $$('[data-approve-draft]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await ownerRpc('owner_approve_business_action',{p_id:b.dataset.approveDraft});if(current())await openIntelligenceReview();}catch{if(!current())return;$('#decisionResult').textContent='Approval was not saved. The request or consent may have changed.';b.disabled=false;}});
  }catch{if(!current())return;const out=$('#intelligenceResult');if(out)out.textContent='Intelligence data could not be loaded. No action was taken.';}
 }
-(async()=>{const token=withdrawalToken;if(!token)return;openDrawer('<h2>Withdraw waitlist request</h2><p>This removes contact permission for this request.</p><button id="withdrawWaitlist" class="primary">Withdraw request</button><p id="withdrawResult" role="status"></p>');void showWaitOffer(token);$('#withdrawWaitlist').onclick=async()=>{const b=$('#withdrawWaitlist'),out=$('#withdrawResult');b.disabled=true;try{const changed=await supabaseRpc('withdraw_public_waitlist',{p_token:token});out.textContent=changed?'Request withdrawn. Contact permission removed.':'Request is already withdrawn or the link is invalid.';}catch{out.textContent='Could not withdraw. Please retry.';b.disabled=false;}};})();
+(async()=>{const token=withdrawalToken;if(!token)return;openDrawer('<h2>Withdraw waitlist request</h2><p>This removes contact permission for this request.</p><button id="withdrawWaitlist" class="primary">Withdraw request</button><p id="withdrawResult" role="status"></p>');void showWaitOffer(token);$('#withdrawWaitlist').onclick=async()=>{const b=$('#withdrawWaitlist'),out=$('#withdrawResult');b.disabled=true;out.textContent='Withdrawing…';try{const changed=await supabaseRpc('withdraw_public_waitlist',{p_token:token});out.textContent=changed?'Request withdrawn. Contact permission removed.':'Request is already withdrawn or the link is invalid.';}catch{out.textContent='Could not withdraw. Please retry.';b.disabled=false;}};})();
 
 function syncGuestBookingSummary(server){
  const b=state.guestBooking;if(!b)return;
@@ -2839,16 +2854,21 @@ async function showWaitOffer(token){
   const offer=await supabaseRpc('waitlist_offer',{p_token:token});
   if(!offer?.offer||revision!==drawerRevision||out.textContent)return;
   const accept=document.createElement('button');accept.className='secondary';
+  const confirmation=document.createElement('label');
+  confirmation.innerHTML='<input type="checkbox"> I confirm the salon booking and cancellation policy.';
+  accept.disabled=true;
+  confirmation.querySelector('input').onchange=e=>{accept.disabled=!e.target.checked;};
+  out.append(confirmation);
   accept.textContent='Accept '+new Date(offer.starts).toLocaleString()+' · until '+new Date(offer.expires).toLocaleTimeString();
   out.append(accept);
   accept.onclick=async()=>{
-   accept.disabled=true;
+   accept.disabled=true;confirmation.querySelector('input').disabled=true;$('#withdrawWaitlist').disabled=true;
    try{
     const r=await supabaseRpc('waitlist_offer',{p_token:token,p_accept:offer.offer});
     if(!r?.manage_token)throw Error();
     const a=document.createElement('a');a.textContent='Manage confirmed booking';a.href=guestManageUrl(r.manage_token);
     out.replaceChildren(a);
-   }catch{out.textContent='Offer expired or unavailable. Refresh to check.';}
+   }catch{if(revision===drawerRevision)$('#withdrawWaitlist').disabled=false;out.textContent='Offer expired or unavailable. Refresh to check.';}
   };
  }catch{/* Withdrawal must still work when no offers are installed. */}
 }

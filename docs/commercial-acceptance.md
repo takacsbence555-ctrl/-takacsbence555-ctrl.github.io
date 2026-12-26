@@ -1,0 +1,54 @@
+# NELAVUDARI commercial acceptance, 26 December 2026
+
+This register supersedes earlier product scope notes for the release branch only. Evidence targets describe checks to run against a pinned candidate, never proof of live acceptance. T, F and B are comparison lenses, not claims about plans, geographical availability or parity. N denotes a NELAVUDARI requirement.
+
+- T [Treatwell calendar](https://www.treatwell.co.uk/partners/manage-your-calendar/) and [partner platform](https://www.treatwell.co.uk/partners/pricing/)
+- F [Fresha waitlist](https://www.fresha.com/help-center/knowledge-base/calendar/259-set-up-and-manage-your-waitlist) and [benefits](https://www.fresha.com/help-center/knowledge-base/memberships-packages-and-gift-cards/101270-memberships-overview)
+- B [Booksy features](https://biz.booksy.com/features) and [customer outreach](https://biz.booksy.com/en-gb/blog/your-back-to-business-101-checklist)
+
+| Lens | Acceptance check | Implementation and evidence target | Outstanding acceptance |
+|---|---|---|---|
+| T | Book a published service at a valid time | guest browser, site_availability, book_at_site | real configured salon |
+| T | Move and cancel by private link | guest and signed owner journeys | device testing |
+| T | Honour salon hours, absences and DST | calendar and SQL slot checks | individual site zones |
+| T | Filter a combined week by location | salon_desk read, Calendar | drag interaction, heavy calendars |
+| T | Repeat staff shifts and cap seats | owner_supply weekly, seats | recurring exceptions |
+| T | Restrict staff to assigned sites | roster_access and staff_capacity, revoked user test | delegated editing |
+| N | Restrict services and prices by branch | offering, SQL booked cents | price changes mid-checkout |
+| N | Exclude room, chair and device overlaps | busy range constraint | pooled alternatives, maintenance |
+| T | Book consecutive services atomically | bundle RPC, 8 parts, owner form 3 | guest cart, multi-staff and group changes |
+| F | Add and withdraw a waitlist request | private token and consent | delivery to real device |
+| F | Hold first matching cancellation | offer_slot, waitlist_offer, single-use acceptance | outbound notice and next-candidate rotation |
+| B | Record client activity and consent | CRM journeys and suppression tests | customer account portal |
+| B | Prompt reminders and rebooking | simulation queue, retry tests | external scheduling and receipts |
+| B | Segment new, regular and due visitors | business_tools campaign and process | automatic scheduling, templates |
+| B | Require approval and suppress revocations | audience trigger, isolated product.sql | delivery remains forbidden |
+| B | Attribute completed value once per visit | campaign_report, 14 days after simulated contact | no causal or net profit inference |
+| B | Moderate one verified-visit review | submit_review and opt-in salon_directory | abuse reporting and appeals |
+| T | Discover salons and start checkout | ?view=directory, exact city, 100 eligible listings | geospatial search, ranking, pagination |
+| F | Redeem service packages and member units | benefit and redemption, optimistic versions | auto-renewal, shared plans |
+| F | Issue points and gift credit | owner-issued closed balances | automated earn, transfer, settlement |
+| B | Effective-dated commission and performance | 30-day completed value | payroll, splits and reversals |
+| N | Track vendors, SKU and fractional materials | owner_supply, plan receipts and consumption | cross-site cost reconciliation |
+| N | Receive partial orders, return or waste a lot | salon_desk stock movements | supplier credit notes |
+| N | Count stock and exclude expired lots | lot_change, inventory drawer | audited stocktake close |
+| N | Compare FIFO and moving cost | lot balances, average, controlled fixture | ledger reconciliation and FX |
+| N | Forecast replenishment | target, usage and supplier days | seasonality |
+| B | Simulate deposit, no-show and refund | sandbox_sale, test-register | no card or bank operations |
+| N | Change plan, decline, settle, cancel, resume | owner_sandbox, revision tests | proration, external lifecycle |
+| B | Prepare invoices, returns and CSV | synthetic EUR events, offline multi-rate draft | integrate with fiscal provider |
+| N | Compare prior aggregate answers | history, owner-priority and local model adapter | actual model evaluation |
+| N | Require approval before business actions | decision log and simulation-only campaign approval | audited automatic execution |
+| N | Deny cross-salon data access and prove recovery | isolated owner, migrations.py and recovery.py | full infra rehearsal on identical candidate |
+
+## Release contract
+
+Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Its eleven-step result does not cover these extensions. Include server/analysis.mjs in any server packaging. Keep test-register.cjs out of the public bundle.
+
+Before a release, pause writers and schedulers, retain a verified encrypted pre-change snapshot and manifest, rehearse restoring into a separate clean database, compare object counts, ACLs, invitation and tenant guards, and smoke-test both owner and guest roles. On failure keep traffic closed. Restore to a new target and reconcile post-snapshot writes before any authorized switch. Do not drop live tables. Checkpoints 12 and 11 in migrations.py are disposable restores.
+
+## Austria and external services
+
+The test register cannot issue legal invoices or receipts. Before commercial POS enablement verify applicability, receipt contents, invoice numbering, tax treatment, refunds, signature device, FinanzOnline setup, DEP, start/annual receipts, outage procedure, immutable retention and independent reconciliation with a qualified operator. Keep the gate closed. [USP cash registers](https://www.usp.gv.at/services/suchen-und-finden/lexikon/registrierkassenpflicht.html) and [invoice guidance](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/kleinbetragsrechnungen.html).
+
+Only static synthetic fixture input is allowed on the optional cloud path. [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) does not establish account eligibility, processor terms or a permanent zero price. Local analysis is opt-in. The hosted wrapper stays deterministic for tenant data. The browser sends the topic only. Model commentary is untrusted plain text. No automatic execution or customer contact.

@@ -90,6 +90,9 @@ declare b uuid:=kavelyq_private.single_owner();cmd text:=coalesce(p->>'op','read
  original kavelyq_private.sandbox_sale;details jsonb;zone text; snap jsonb; rev int;seq int;
 begin
  select timezone into zone from public.businesses where id=b;
+ if cmd='history' then
+ return (select coalesce(jsonb_agg(to_jsonb(h) order by created desc),'[]') from (select topic,facts,created from kavelyq_private.operator_history where business_id=b and created>now()-interval '30 days' order by created desc limit 12)h);
+ end if;
  if cmd='read' then
  return jsonb_build_object('business',b,
  'benefits',coalesce((select jsonb_agg(to_jsonb(t)) from kavelyq_private.benefit t where business_id=b and balance>0 and expires>=current_date),'[]'),

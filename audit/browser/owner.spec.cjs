@@ -265,14 +265,32 @@ test('owner sandbox documents and simulation stay separated from production acti
  await expect(page.locator('#ledgerStatus')).toHaveText('No live transaction.');
 });
 test('owner desk · location equipment and private analysis',async({page},info)=>{
+ test.setTimeout(150000);
  await onboard(page,info,'barber','desk');
+ const {default:AxeBuilder}=require('@axe-core/playwright');
+ const findings=[];
+ async function scan(id){
+  const desk=page.locator('#salonDesk');
+  await expect(desk).not.toBeEmpty();
+  await expect(desk).not.toHaveAttribute('aria-busy','true');
+  await expect(desk.locator('input:not([type=hidden]):not(label input),select:not(label select)')).toHaveCount(0);
+  const a=await new AxeBuilder({page}).include('#salonDesk').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+  findings.push(...a.violations.map(v=>[id,v.id,v.nodes.map(n=>n.target)]));
+ }
  for(const [id,op,key,value] of [['locations','resource','label','Suite 1'],['operator','analyse','question','Review my inventory']]){
   await module(page,id,info);await press(page,'#deskOpen',info);
   const target='#salonDesk [data-op="'+op+'"]';
   await page.locator(target+' input[name="'+key+'"]').fill(value);
   await press(page,target+' button',info);
-  await expect(page.locator('#deskMessage')).toContainText('Recorded');
+  await expect(page.locator('#deskMessage')).toContainText(/Recorded|Owner review/);
+  await scan(id);
   if(id==='operator')await expect(page.locator('#salonDesk')).toContainText('Materials below target');
   await close(page);
  }
+ for(const id of ['calendar','inventory','staff','customers','money','grow','impact','settings']){
+  await module(page,id,info);await press(page,'#deskOpen',info);
+  await scan(id);await close(page);
+ }
+ console.log('Desk scans',10,'findings',JSON.stringify(findings));
+ expect(findings).toEqual([]);
 });

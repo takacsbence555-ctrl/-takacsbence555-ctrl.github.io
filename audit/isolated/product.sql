@@ -44,6 +44,9 @@ begin
  perform public.owner_operations(jsonb_build_object('op','deny','staff',worker,'id',site));
  perform set_config('request.jwt.claims',jsonb_build_object('sub',worker,'role','authenticated')::text,true);
  assert public.staff_schedule()='[]'::jsonb;
+ assert public.staff_capacity()='[]'::jsonb;
+ begin perform public.salon_desk('{}');raise exception 'staff escalation';exception when insufficient_privilege then null;end;
+ begin perform public.business_tools('{}');raise exception 'staff escalation';exception when insufficient_privilege then null;end;
  begin perform public.owner_supply('{}');raise exception 'staff escalation';exception when insufficient_privilege then null;end;
  begin perform public.owner_sandbox('{}');raise exception 'staff escalation';exception when insufficient_privilege then null;end;
  begin perform public.owner_simulation(true,false);raise exception 'staff escalation';exception when insufficient_privilege then null;end;
@@ -125,6 +128,8 @@ begin
  room_id:=(public.salon_desk('{}')#>>'{resources,0,id}')::uuid;
  perform public.salon_desk(jsonb_build_object('op','offer','site',site,'service',sv,'enabled',true,'cents',3500,'resources',array[room_id]));
  assert exists(select from kavelyq_private.busy where resource=room_id);
+ begin perform public.book_quoted(business_slug,employee_slug,service_slug,'2037-01-05','11:00','Test guest','qa@example.invalid',null,site,3499);
+ raise exception 'stale price accepted';exception when raise_exception then assert sqlerrm='PRICE_CHANGED';end;
  assert public.salon_desk(jsonb_build_object('op','bundle','site',site,'customer',cust,'staff',st,'start','2037-01-05T11:00','services',array[sv,sv]))->>'parts'='2';
  assert (select count(*) from public.bookings x join kavelyq_private.visit g on x.id=g.booking where x.business_id=b and x.booked_price_cents=3500)=2;
  update kavelyq_private.pilot_terms set waitlist=true where business_id=b;

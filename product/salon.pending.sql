@@ -24,7 +24,11 @@ create function kavelyq_private.slot_ok(b uuid,s uuid,v uuid,a timestamptz,z tim
 returns boolean language sql stable security definer set search_path='' as $$
  select not exists(select from kavelyq_private.offering o where o.business_id=b and o.service=v and o.site is not distinct from kavelyq_private.site_at(b,s,a)
  and (not o.enabled or exists(select from kavelyq_private.busy r where r.resource=any(o.resources) and r.booking is distinct from skip_id and r.span && tstzrange(a,z,'[)'))))
- and not exists(select from kavelyq_private.slot_offer h where h.staff=s and h.business_id=b and h.claimed is null and h.expires>clock_timestamp() and h.starts<z and h.ends>a)
+ and not exists(select from kavelyq_private.slot_offer h where (h.staff=s or exists(
+ select from kavelyq_private.offering candidate join kavelyq_private.offering held on held.business_id=candidate.business_id and candidate.resources && held.resources
+ where candidate.business_id=b and candidate.service=v and candidate.site is not distinct from kavelyq_private.site_at(b,s,a)
+ and held.service=h.service and held.site is not distinct from kavelyq_private.site_at(b,h.staff,h.starts)))
+ and h.business_id=b and h.claimed is null and h.expires>clock_timestamp() and h.starts<z and h.ends>a)
 $$;
 create function kavelyq_private.resource_guard() returns trigger language plpgsql security definer set search_path='' as $$
 declare o kavelyq_private.offering;
@@ -53,6 +57,18 @@ begin
  execute replace(replace(f,'''label'',l.label',$q$'label',l.label,'cents',coalesce((select o.cents from kavelyq_private.offering o where o.business_id=b.id and o.service=v.id and o.site is not distinct from l.id),v.price_cents)$q$),
  'where b.public_slug=p_business_slug','where kavelyq_private.slot_ok(b.id,s.id,v.id,t.ts,t.ts+make_interval(mins=>v.duration_minutes)) and b.public_slug=p_business_slug');
 end $patch$;
+create function public.book_quoted(p_business_slug text,p_staff_slug text,p_service_slug text,p_date date,p_time time,p_display_name text,p_email text,p_phone text,p_site uuid,p_cents int)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare b uuid;result jsonb;
+begin
+ select id into strict b from public.businesses where public_slug=p_business_slug;
+ perform pg_advisory_xact_lock(hashtextextended(b::text,0));
+ result:=public.book_at_site(p_business_slug,p_staff_slug,p_service_slug,p_date,p_time,p_display_name,p_email,p_phone,p_site);
+ if not exists(select from public.bookings where business_id=b and id=(result->>'booking_id')::uuid and booked_price_cents=p_cents) then raise exception 'PRICE_CHANGED';end if;
+ return result;
+end $$;
+revoke all on function public.book_quoted(text,text,text,date,time,text,text,text,uuid,int) from public;
+grant execute on function public.book_quoted(text,text,text,date,time,text,text,text,uuid,int) to anon,authenticated;
 create function kavelyq_private.offer_slot() returns trigger language plpgsql security definer set search_path='' as $$
 declare w uuid;tz text;
 begin
@@ -87,6 +103,7 @@ begin
  select * into w from public.waitlist_requests where manage_token=p_token and contact_permission and status='waiting' for update;
  select * into h from kavelyq_private.slot_offer where request=w.id and claimed is null and expires>clock_timestamp() for update;
  if not found then return '{}'::jsonb;end if;
+ if not exists(select from kavelyq_private.pilot_terms where business_id=w.business_id and intake='reservation' and valid_until>now() and waitlist) then return '{}'::jsonb;end if;
  if p_accept is null then return jsonb_build_object('offer',h.id,'starts',h.starts,'expires',h.expires);end if;
  if h.id<>p_accept then raise exception 'OFFER_CHANGED';end if;
  select * into strict biz from public.businesses where id=w.business_id;
@@ -164,6 +181,7 @@ begin
  if cmd='resource' then
  insert into kavelyq_private.resources(business_id,site,label,kind) values(b,loc,btrim(p->>'label'),p->>'kind');
  elsif cmd='offer' then
+ if exists(select from kavelyq_private.slot_offer where business_id=b and service=sv and claimed is null and expires>clock_timestamp() and kavelyq_private.site_at(b,staff,starts) is not distinct from loc) then raise exception 'OFFER_ACTIVE';end if;
  if not exists(select from public.services where business_id=b and id=sv and active) then raise exception 'SERVICE';end if;
  ids:=array(select distinct value::uuid from jsonb_array_elements_text(p->'resources'));
  if cardinality(ids)<>(select count(*) from kavelyq_private.resources where business_id=b and site is not distinct from loc and id=any(ids)) then raise exception 'RESOURCE';end if;
@@ -229,6 +247,21 @@ grant execute on function public.salon_desk(jsonb) to authenticated;
 revoke all on function public.waitlist_offer(uuid,uuid) from public,anon;
 grant execute on function public.waitlist_offer(uuid,uuid) to authenticated;
 grant execute on function public.waitlist_offer(uuid,uuid) to anon;
+-- Staff see only occupancy at entitled sites. No client, booking key or prices.
+create function public.staff_capacity() returns jsonb language sql stable security definer set search_path='' as $$
+ select coalesce(jsonb_agg(to_jsonb(d) order by d.begins),'[]') from (
+ select i.label as site,b.timezone as zone,s.display_name as staff,x.starts_at as begins,x.ends_at as finishes
+ from kavelyq_private.roster_access r join public.business_members m using(business_id,user_id)
+ join kavelyq_private.plans i on i.business_id=r.business_id and i.id=r.site and not i.archived
+ join public.businesses b on b.id=r.business_id
+ join public.bookings x on x.business_id=r.business_id and kavelyq_private.site_at(b.id,x.staff_id,x.starts_at)=i.id
+ join public.staff s on s.business_id=b.id and s.id=x.staff_id and s.active
+ where r.user_id=auth.uid() and m.role='staff' and kavelyq_private.business_accepts_live_operations(b.id)
+ and x.status in ('confirmed','pending') and x.ends_at>now() and x.starts_at<now()+interval '14 days'
+ order by x.starts_at limit 500)d
+$$;
+revoke all on function public.staff_capacity() from public,anon;
+grant execute on function public.staff_capacity() to authenticated;
 notify pgrst,'reload schema';
 commit;
 
