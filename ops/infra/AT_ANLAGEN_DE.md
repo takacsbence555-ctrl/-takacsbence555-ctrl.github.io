@@ -73,3 +73,43 @@ Rechtsquellen für die Endprüfung
 - https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=20008847
 - https://dsb.gv.at/faqs/data-breach-verfahren
 - https://www.usp.gv.at/themen/steuern-finanzen/steuerliche-gewinnermittlung/weitere-informationen-zur-steuerlichen-gewinnermittlung/betriebliches-rechnungswesen/aufbewahrungspflicht.html
+
+## Ergänzung für den kommerziellen Betrieb – Entwurf, keine Freigabe
+
+### Kommunikationsbausteine
+
+Buchung [Referenz] bei [Salon, Anschrift, Kontakt] für [Leistung, Datum, Uhrzeit Europe/Vienna, Dauer]. Gesamtpreis einschließlich Steuern und aller Entgelte [Betrag]. Zahlung [Art, Fälligkeit]. [Nur Anfrage, noch keine Annahme ODER verbindliche Bestätigung nach rechtlicher Freigabe]. Änderung und Storno [sicherer Zugang, Fristen, Kosten]. Das gesetzliche Widerrufsrecht bleibt unberührt. Anbieter ist [Unternehmen]. Bei Vertragsschluss vollständige Vertragsinformationen, Bedingungen, Belehrung und Musterformular in dauerhaft speicherbarer Form beifügen. Ein veränderlicher Link allein genügt dafür nicht.
+
+Erinnerung an Ihren Termin bei [Salon] am [Datum, Uhrzeit, Zeitzone]. Änderungen über [sicherer Zugang]. Bei Fragen erreichen Sie [Kontakt].
+
+Storno bestätigt für [Referenz, Termin] am [Zeitpunkt]. Kosten und Rückzahlung [Betrag, Rechtsgrund, Termin und Zahlungsweg]. Rückfragen an [Kontakt].
+
+Werbung, getrennt und nicht vorausgewählt: „Ich möchte von [Unternehmen] per E-Mail Angebote zu [Inhalt] erhalten. Ich kann die Einwilligung jederzeit kostenlos über den Abmeldelink in jeder Nachricht oder unter [Kontakt] widerrufen. Meine Buchung ist davon unabhängig.“ Dokumentieren Sie Wortlaut, Version, Zeitpunkt, Kanal, Verantwortlichen und Bestätigung. Nach Widerruf geplante Nachrichten sperren und unmittelbar vor Versand die Sperrliste prüfen. Keine Vermischung mit Terminpost. Ohne dokumentierte Prüfung von § 174 TKG 2021 keine Bestandskundenausnahme nutzen.
+
+### Verzeichnis, Bewertungen und KI
+
+„Bewertungen können [Personenkreis] nach [Prüfung] abgeben. Wir prüfen [tatsächlicher Abgleich]. Sortierung nach [Parameter und Gewichtung]. Bezahlte Platzierungen sind als Werbung gekennzeichnet. Beanstandungen an [Meldeweg].“ Erst nach Nachweis der beschriebenen Prüfung verwenden. Keine selektive Unterdrückung negativer Bewertungen. Moderation mit Gründen, sicherer Beweissicherung und Einspruchskanal. Vor Veröffentlichung Anbieterrolle, Plattformpflichten nach DSA, Rangfolge, Händlerstatus und Aufteilung der Vertragspflichten prüfen.
+
+„Sie interagieren mit einem KI-System. Vorschläge können Fehler enthalten. [Verantwortliche Rolle] prüft sie vor jeder Maßnahme. Bitte geben Sie keine personenbezogenen Daten ein. Kontakt für menschliche Unterstützung [Kanal].“ Vor erster Interaktion anzeigen, sofern eingesetzt. Keine Einzelfallbewertung, Schichtverteilung oder Personalentscheidung durch KI freigeben. Vor Änderungen Zweck, Anbieter- und Betreiberrolle, Modelllizenz, Risikoklasse, Schulungsnachweis, Informationspflichten und Datenschutz-Folgenabschätzung prüfen. Schulung über Grenzen, Fehlermeldung und Datenschutz mit Datum dokumentieren.
+
+### Gewerbe und Abrechnung
+
+Vor Marktauftritt Gewerbewortlaut und Standort mit WKO Wien bzw. Behörde klären, insbesondere „Dienstleistungen in der automatischen Datenverarbeitung und Informationstechnik“. Vermittlung und Zahlungsdienste gesondert beurteilen. GISA, Grundumlage, SVS einschließlich Mehrfachversicherung und möglicher Ausnahme, FinanzOnline und UID dokumentieren. Die Kleinunternehmerregelung bei der Umsatzsteuer ist von der SVS-Ausnahme unabhängig.
+
+SaaS-Rechnung [Nummer, Ausstellungsdatum, Anbieter und Kunde mit Anschrift, UID soweit erforderlich, Leistung, Zeitraum, Entgelt, Steuersatz und Steuerbetrag oder zutreffende Befreiung bzw. Reverse Charge mit Begründung, Gesamtbetrag, Fälligkeit]. EU-B2B-Kundeneigenschaft, Leistungsort und Meldung vorab prüfen. Salon stellt Beleg für Salonleistung selbst aus. Je Betrieb Barumsätze einschließlich Kartenzahlungen vor Ort und Ausnahmen prüfen. Belegerteilung und Registrierkassenpflicht getrennt beurteilen. Testbelege sind keine RKSV-Belege. Keine Kassennutzung oder echten Zahlungen im Test.
+
+Quellen für die Freigabe
+
+- https://www.wien.gv.at/amtswege/gewerbeanmeldung
+- https://www.wko.at/wien/wko/grundumlagen-2027.pdf
+- https://www.wko.at/epu/neuerungen
+- https://www.usp.gv.at/services/suchen-und-finden/lexikon/registrierkassenpflicht.html
+- https://www.wko.at/information-consulting/werbung-marktkommunikation/werbung-per-telefon-fax-e-mail-sms-was-ist-erlaubt
+- https://eur-lex.europa.eu/eli/reg/2024/1689/oj
+- https://eur-lex.europa.eu/eli/reg/2022/2065/oj
+
+### Gastportal und alternative Abmeldung
+
+Der Betrieb prüft vor Ausgabe eines Einmalcodes die Identität [Verfahren vor Ort]. Keinen Ausweis kopieren. Code persönlich übergeben, niemals gemeinsam mit dem Buchungslink weiterleiten. Der Code gilt höchstens zehn Minuten. Bei Fehlzuordnung sofort sperren, Vorfall dokumentieren und betroffene Zugriffe prüfen. Für die Abmeldung von Werbung muss zusätzlich ein einfacher kostenfreier Weg ohne Portalcode bestehen. Eine Beschwerde zur Moderation ist kein Nachweis der Identität für Kontostände oder Zahlungsrechte.
+
+Ergänzung zur Löschmatrix. Codehash nach Verwendung oder bei Kontaktänderung löschen. Nicht genutzte, abgelaufene Einträge mit aktivierter Bereinigung stündlich entfernen und Restbestand prüfen. Bei deaktivierter Bereinigung manuell nach geprüfter Weisung löschen. Moderationsdaten [Zweck, Rechtsgrund, Einspruchsfrist, Nachweisfrist, Empfänger] getrennt prüfen. Vor Kampagnenvarianten Zuteilung, Zweck, Empfängerkreis, aggregierte Messung und Frist erläutern. Keine Trackingpixel oder echte Aussendung im Test.

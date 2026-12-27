@@ -17,6 +17,19 @@ db(['createdb','-U','postgres',name])
 try:
     db(['pg_restore','-U','postgres','-d',name,'--single-transaction','--clean','--if-exists'],input=db(['pg_dump','-U','postgres','-Fc','postgres']))
     sql((root/'ops/infra/optional.sql').read_text())
+    # Reuse the product fixture without editing it. Check the transition before any guest poll.
+    scenario=(root/'audit/isolated/product.sql').read_text()
+    anchor=" assert public.waitlist_offer(ticket,(chosen->>'offer')::uuid)='{}'::jsonb;"
+    assert scenario.count(anchor)==1 and scenario.startswith("begin;") and scenario.rstrip().endswith("rollback;")
+    sql(scenario.replace(anchor,"""
+ insert into kavelyq_private.infra_optin(business_id,offers,until_at) values(b,true,now()+interval '1 hour');
+ assert public.nela_offers();
+ assert exists(select from kavelyq_private.slot_offer z join public.waitlist_requests w on w.id=z.request
+   where z.business_id=b and w.manage_token=second_ticket and z.expires>now() and z.claimed is null);
+ assert not public.nela_offers();
+""" + anchor))
+    print("PASS independent scheduled offer rotation before guest polling and duplicate rejection")
+
     rows=sql("""select distinct on (m.business_id) m.business_id,m.user_id from public.business_members m where role='owner'
       and kavelyq_private.business_accepts_live_operations(m.business_id)
       and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id)
@@ -34,12 +47,21 @@ try:
         insert into kavelyq_private.campaign(business_id,segment,title,cost,status,due,approved_by)
         values('{tenant}','all','lane-test',0,'approved',now()-interval '1 day','{owner}'),
               ('{tenant}','all','future-test',0,'approved',now()+interval '1 day','{owner}');
+        update kavelyq_private.campaign set message='A',variant_b='B' where business_id='{tenant}' and title='lane-test';
+        insert into kavelyq_private.portal_pass(customer,business_id,code,expires)
+        select id,business_id,sha256(uuid_send(gen_random_uuid())),now()+case when display_name='Synthetic lane 1' then interval '-1 minute' else interval '10 minutes' end
+        from public.customers where business_id='{tenant}' and display_name in ('Synthetic lane 1','Synthetic lane 2');
         insert into kavelyq_private.operator_history(business_id,actor,topic,facts,created)
         values('{tenant}','{owner}','rebook','{{}}',now()-interval '32 days');""")
         sql(f"""insert into kavelyq_private.benefit(business_id,customer,kind,expires,issued,balance)
             select '{tenant}',id,'membership',current_date+1,3,3 from public.customers
             where business_id='{tenant}' and display_name='Synthetic lane 1'""")
     assert sql("begin;select public.nela_renewals();rollback;")=='t'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{a}' and expires<=now()")=='0'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{a}' and expires>now()")=='1'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{b}'")=='2'
+    assert sql("select count(*) from kavelyq_private.audience j join kavelyq_private.campaign c on c.id=j.campaign where c.title='lane-test' and j.arm<>case when get_byte(uuid_send(j.customer),0)%2=1 then 'B' else 'A' end")=='0'
+    print('PASS consented A/B assignment and selective expiry of portal credentials')
     assert sql("select count(*) from kavelyq_private.renewal_review")=='0'
     assert sql("select count(*) from kavelyq_private.infra_budget where scope='renewals'")=='0'
     sql("alter table kavelyq_private.renewal_review add constraint simulated_failure check(false)")
@@ -64,6 +86,11 @@ try:
     assert sql(f"select count(*) from kavelyq_private.operator_history where created<now()-interval '30 days' and business_id='{a}'")=='0'
     assert int(sql(f"select count(*) from kavelyq_private.operator_history where created<now()-interval '30 days' and business_id='{b}'"))>=1
     assert sql(f"select count(*) from kavelyq_private.renewal_review r join kavelyq_private.benefit t on t.id=r.benefit where t.business_id='{a}' and t.balance=3")=='1'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{a}' and expires<=now()")=='0'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{a}' and expires>now()")=='1'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{b}'")=='2'
+    assert sql("select count(*) from kavelyq_private.audience j join kavelyq_private.campaign c on c.id=j.campaign where c.title='lane-test' and j.arm<>case when get_byte(uuid_send(j.customer),0)%2=1 then 'B' else 'A' end")=='0'
+    print('PASS consented A/B assignment and selective expiry of portal credentials')
     assert sql("select count(*) from kavelyq_private.renewal_review")=='1'
     assert sql("select not has_function_privilege('authenticated','public.nela_ops_status()','execute') and not has_function_privilege('anon','public.nela_ops_status()','execute')")=='t'
     assert sql("set role service_role;select jsonb_array_length(public.nela_ops_status()->'lanes')")=='4'

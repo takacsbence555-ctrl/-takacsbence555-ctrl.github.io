@@ -1,0 +1,40 @@
+# Reference only. No secret values. Never deploy this file. No default live switches.
+# Both projects separately. NELA_SITE_ID is different for each project.
+NELA_SITE_ID=
+NELA_APP_NAME=
+APP_ORIGIN=
+SUPABASE_URL=
+# App only, build-time public links
+PILOT_IMPRINT=
+PILOT_PRIVACY=
+PILOT_TERMS=
+PILOT_SUPPORT=
+# App only, functions
+NELA_SUPABASE_URL=
+NELA_PUBLISHABLE_KEY=
+OWNER_PRIORITY=off
+NELA_MODEL=rules
+CF_FREE_FIXTURE=no
+CF_ACCOUNT=
+# CF_AI_TOKEN only in approved private runtime. Never set a service key here.
+# Ops only
+NELA_HEALTH=off
+NELA_SCHEDULE=off
+NELA_OFFERS=off
+NELA_CAMPAIGNS=off
+NELA_RENEWALS=off
+NELA_RETENTION=off
+NOTIFICATIONS_ENABLED=false
+NOTIFICATIONS_PROVIDER_VERIFIED=false
+NOTIFICATIONS_WEBHOOK_ENABLED=false
+NOTIFICATION_APPROVED_RECIPIENTS=[]
+RESEND_FROM=
+# Ops runtime secret names only
+# SUPABASE_SERVICE_ROLE_KEY NOTIFICATION_WORKER_SECRET RESEND_API_KEY RESEND_WEBHOOK_SECRET
+# DISPATCH_PULSE HEALTH_PULSE OFFERS_PULSE CAMPAIGNS_PULSE RENEWALS_PULSE RETENTION_PULSE
+# No SMTP credentials here. Supabase Auth SMTP settings only.
+# No private age identity on either site. Archive variables belong on a different runner.
+# Local isolated providerChecks only. Never deploy these or populate with real credentials.
+# NELA_SMTP_CHECK=synthetic SMTP_HOST=smtp-relay.brevo.com SMTP_PORT=587
+# SMTP_TLS=starttls-required SMTP_LOGIN SMTP_KEY SMTP_FROM (dummy fields only)
+# NELA_LOCAL_CHAT must be absent in hosted functions.

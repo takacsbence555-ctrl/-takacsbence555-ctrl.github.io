@@ -2,10 +2,21 @@ import runtime from './product-runtime.cjs';
 import adapters from './pilot-adapters.cjs';
 
 const reply=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+// Readiness only. No transport, outbound connection or credentials in results.
+export function providerChecks(env={}){
+ const field=v=>typeof v==='string'&&/^[!-~]{1,512}$/.test(v);
+ const cloud=env.NELA_MODEL==='fixture'&&env.CF_FREE_FIXTURE==='yes';
+ const mail=env.NELA_SMTP_CHECK==='synthetic';
+ return {
+  cloud:!cloud?'disabled':/^[a-f0-9]{32}$/.test(env.CF_ACCOUNT||'')&&field(env.CF_AI_TOKEN)?'fixture':'invalid',
+  smtp:!mail?'disabled':env.SMTP_HOST==='smtp-relay.brevo.com'&&env.SMTP_PORT==='587'&&env.SMTP_TLS==='starttls-required'&&
+   field(env.SMTP_LOGIN)&&field(env.SMTP_KEY)&&field(env.SMTP_FROM)&&/^[^@<>]+@[^@<>]+\.[^@<>]+$/.test(env.SMTP_FROM)?'syntax-only':'invalid'
+ };
+}
 export function cloudFixture(env,request){
  // Deliberately never accept a snapshot, identity, token or prompt from the salon.
  return async ({signal})=>{
-  if(env.CF_FREE_FIXTURE!=='yes'||!/^([a-f0-9]{32})$/.test(env.CF_ACCOUNT||'')||!env.CF_AI_TOKEN)throw Error('disabled');
+  if(providerChecks(env).cloud!=='fixture')throw Error('disabled');
   const r=await request('https://api.cloudflare.com/client/v4/accounts/'+env.CF_ACCOUNT+'/ai/v1/responses',{
    method:'POST',redirect:'error',signal,headers:{Authorization:'Bearer '+env.CF_AI_TOKEN,'Content-Type':'application/json'},
    body:JSON.stringify({model:'@cf/openai/gpt-oss-20b',input:'Synthetic example: 3 upcoming visits, 2 missing prices. Reply only with JSON {"priority":"verify_prices"}',max_output_tokens:256,store:false})

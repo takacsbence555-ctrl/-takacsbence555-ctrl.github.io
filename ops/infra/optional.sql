@@ -1,4 +1,4 @@
--- Standalone extension for review AFTER all 15 release transactions. No cron enabled.
+-- Standalone extension for review AFTER all 16 release transactions. No cron enabled.
 begin;
 set local lock_timeout='3s';
 create table kavelyq_private.infra_budget(
@@ -80,7 +80,7 @@ begin
  where o.campaigns and o.until_at>now() and k.status='approved' and k.due<=now()
  and kavelyq_private.business_accepts_live_operations(k.business_id)
  order by k.due,k.id limit 20 for update of k skip locked loop
- insert into kavelyq_private.audience select c.id,y.id from public.customers y
+ insert into kavelyq_private.audience(campaign,customer) select c.id,y.id from public.customers y
  where y.business_id=c.business_id and y.deleted_at is null and y.marketing_consent and y.email is not null
  and (c.segment='all' or (c.segment='regular' and y.visit_count>=3) or (c.segment='new' and y.visit_count=0)
  or (c.segment='due' and y.next_due_at<now())) for share;
@@ -92,6 +92,9 @@ end $$;
 create function kavelyq_private.run_retention() returns boolean language plpgsql security definer set search_path='' as $$
 begin
  if not kavelyq_private.infra_take('retention',24,3600) then return false;end if;
+ delete from kavelyq_private.portal_pass where customer in (select p.customer from kavelyq_private.portal_pass p
+ join kavelyq_private.infra_optin o using(business_id) where o.retention and o.until_at>now()
+ and p.expires<=now() order by p.expires limit 500 for update of p skip locked) and expires<=now();
  delete from kavelyq_private.sim_queue where ctid in (select s.ctid from kavelyq_private.sim_queue s
  join kavelyq_private.infra_optin o using(business_id) where o.retention and o.until_at>now()
  and s.checked<now()-interval '90 days' and s.state in ('failed','simulated','blocked')

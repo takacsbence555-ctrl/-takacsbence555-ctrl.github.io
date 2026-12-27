@@ -151,6 +151,7 @@ async function openDesk(){
   }
   if(view==='lots'){
    html='<p>FIFO and moving weighted-average values use recorded costs. Expired lots are excluded from normal consumption. Dispose of expired batches before reconciling counts.</p>';
+   if(a.stock.length)html+=form('scan',input('sku','Scan SKU or enter manually','text','maxlength="48" autocomplete="off"'),'Find count field');
    for(const i of a.stock){
     const fixed=hidden('item',i.id)+hidden('version',i.version);
     html+='<h3>'+escape(i.name)+'</h3><p>On hand '+i.balance+' · FIFO '+escape(fmt(i.fifo))+' · Average '+escape(fmt(i.average))+'</p>';
@@ -211,6 +212,11 @@ async function openDesk(){
   }
   const o=d.operations;
   if(o){
+   if(view==='rooms'&&a.resources.length){
+    const choices=a.resources.map(t=>({name:t.label,id:t.id})),display=id=>escape(a.resources.find(r=>r.id===id)?.label||'—');
+    html+=form('maintenance',pick('id','Resource under maintenance',choices)+pick('spare','Dedicated spare of same kind at same location',choices,'Block bookings')+input('start','Start · '+a.zone,'datetime-local')+input('end','End · '+a.zone,'datetime-local')+'<p>Existing bookings and active offers take priority. Windows are fixed once saved.</p>','Schedule maintenance')+
+     (d.portal?.maintenance||[]).map(t=>'<p>'+display(t.resource)+' → '+display(t.spare)+' · '+escape(t.start)+' – '+escape(t.end)+'</p>').join('');
+   }
    if(view==='lots'){
     html+='<h3>Count records and supplier credits</h3>'+o.counts.map(t=>'<p>'+label(a.stock,t.item)+' · '+t.expected+' → '+t.counted+' · '+escape(t.closed)+'</p>').join('')+
     o.credits.map(t=>'<p>'+escape(t.id)+' · Expected '+escape(fmt(t.expected))+'</p>'+(t.received===null?
@@ -218,7 +224,7 @@ async function openDesk(){
      '<p>'+escape(t.reference)+' · Difference '+escape(fmt(t.received-t.expected))+'</p>')).join('');
    }
    if(view==='benefits'){
-    html+='<h3>Transfers and manual renewals</h3><p>No charge. Renewal issues a new allotment immediately.</p>'+
+    html+=form('pass',pick('id','Verified customer',a.clients)+'<p>Verify identity in person first. Share privately. Replaces any unused code.</p>','Issue one-time balance code')+'<h3>Transfers and manual renewals</h3><p>No charge. Renewal issues a new allotment immediately.</p>'+
     d.benefits.filter(t=>t.kind==='gift').map(t=>form('transfer_gift',record(t.id)+hidden('version',t.version)+'<p>From '+label(a.clients,t.customer)+' · '+escape(fmt(t.balance))+'</p>'+pick('customer','Recipient',a.clients.filter(c=>c.id!==t.customer))+num('units','Cents to transfer',t.balance,1),'Transfer credit')).join('')+
     o.memberships.map(t=>form('renew',record(t.id)+hidden('version',t.version)+'<p>'+label(a.clients,t.customer)+' · '+t.issued+' visits · '+escape(t.expires)+'</p>'+input('expires','New expiry','date'),'Renew membership')).join('');
    }
@@ -227,11 +233,12 @@ async function openDesk(){
     o.splits.map(x=>{const share=Math.round(x.pool*x.bps/10000);return '<p>'+escape(x.id)+' · '+label(a.staff,x.staff_id)+' '+escape(fmt(x.pool-share))+' · '+label(a.staff,x.assistant)+' '+escape(fmt(share))+'</p>';}).join('');
    }
    if(view==='marketing'){
-    html+='<h3>Campaign templates</h3>'+form('template',input('title','Title (same title updates template)','text','maxlength="80"')+pick('segment','Segment',['all','due','regular','new'])+'<label>Message<textarea name="message" maxlength="1000" required></textarea></label>','Save template')+
+    html+=(d.portal?.variants||[]).map(t=>'<h4>'+escape(t.title)+'</h4><p>A · '+escape(t.message)+' ('+t.first_count+') · B · '+escape(t.variant_b||'—')+' ('+t.second_count+')</p>'+(t.status==='draft'?form('variant',record(t.id)+'<label>Alternative message (blank disables split)<textarea name="message" maxlength="1000">'+escape(t.variant_b||'')+'</textarea></label>','Update simulated A/B test'):'')).join('')+'<h3>Campaign templates</h3>'+form('template',input('title','Title (same title updates template)','text','maxlength="80"')+pick('segment','Segment',['all','due','regular','new'])+'<label>Message<textarea name="message" maxlength="1000" required></textarea></label>','Save template')+
     o.templates.map(t=>form('schedule',record(t.id)+'<h4>'+escape(t.title)+' · '+t.segment+'</h4><p>'+escape(t.message)+'</p>'+num('cost','Planned cost in cents')+input('due','Local time','datetime-local'),'Create campaign draft')).join('');
    }
    if(view==='directory'){
     if(d.listing)html+=form('profile','<p>Publish coordinates only with permission.</p><label>Public description<textarea name="bio" maxlength="500" required>'+escape(d.listing.bio||'')+'</textarea></label>'+num('latitude','Latitude',90,-90,0.00001)+num('longitude','Longitude',180,-180,0.00001),'Save profile');
+    html+=(d.portal?.log||[]).map(t=>'<p>'+escape(t.changed)+' · '+escape(t.review.slice(0,8))+' · '+escape(t.decision)+(t.appealed?' · appeal':'')+(t.flagged?' · reported':'')+'</p>').join('');
     html+=o.replies.map(t=>form('reply',record(t.id)+'<p>'+(t.flagged?'Reported · ':'')+escape(d.ratings.find(x=>x.id===t.id)?.text||'')+'</p><label>Reply for moderation<textarea name="reply" maxlength="500">'+escape(t.reply||'')+'</textarea></label>','Submit for moderation')).join('');
    }
    if(view==='advisor'||state.module==='impact'){
@@ -251,6 +258,15 @@ async function openDesk(){
   box.onsubmit=e=>{
    e.preventDefault();if(!current()||busy)return;
    const f=e.target,data=new FormData(f),p=Object.fromEntries(data);p.op=f.dataset.op;
+   if(p.op==='scan'){
+    const matches=a.stock.filter(i=>i.name.split(' · ').at(-1)===p.sku.trim().toUpperCase());
+    status.textContent=matches.length===1?'Verify batch and count before submitting.':matches.length?'Multiple locations. Choose the material manually.':'No matching SKU.';
+    if(matches.length===1){
+     const target=[...box.querySelectorAll('form[data-op=count]')].find(row=>row.elements.namedItem('item').value===matches[0].id);
+     target?.elements.units.focus();
+    }
+    return;
+   }
    if(p.op==='filter'){filter={site:p.site||null,day:p.day};return run();}
    if(p.op==='offer')p.resources=data.getAll('resources');
    if(p.op==='bundle')p.services=[p.service,p.second,p.third].filter(Boolean);
@@ -273,7 +289,15 @@ async function openDesk(){
   if(!current())return;
   busy=true;status.textContent='Checking…';box.setAttribute('aria-busy','true');
   try{
-   if(p)await ownerRpc(['close_count','supplier_return','credit','transfer_gift','renew','split','template','schedule','profile','reply','propose','authorize','execute','reverse'].includes(p.op)?'commercial_ops':['leave','remove_leave','delegate','revoke'].includes(p.op)?'team_time':['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
+   if(p?.op==='pass'){
+    const code=await ownerRpc('portal_admin',{p});
+    if(current()){
+     status.textContent='Private code · expires in ten minutes · '+code;
+     setTimeout(()=>{if(status.textContent.endsWith(code))status.textContent='Code hidden.';},60000);
+    }
+    return;
+   }
+   if(p)await ownerRpc(['maintenance','variant'].includes(p.op)?'portal_admin':['close_count','supplier_return','credit','transfer_gift','renew','split','template','schedule','profile','reply','propose','authorize','execute','reverse'].includes(p.op)?'commercial_ops':['leave','remove_leave','delegate','revoke'].includes(p.op)?'team_time':['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
    if(!current())return;
    const a=await ownerRpc('salon_desk',{p:filter});
    if(!current())return;
@@ -284,6 +308,10 @@ async function openDesk(){
    const ops=await ownerRpc('commercial_ops',{p:{}});
    if(!current()||ops.business!==business)throw Error();
    if(ops.forecast)d.operations=ops;
+   if(['marketing','directory','rooms'].includes(view)&&ops.forecast){
+    d.portal=await ownerRpc('portal_admin',{p:{op:'read'}});
+    if(!current())return;
+   }
    render(a,d);status.textContent=p?'Recorded. No external actions.':'';
    if(view==='marketing'){
     clearTimeout(box.processTimer);
@@ -2613,9 +2641,26 @@ async function renderOperations(host,kind,items,active,reload){
 function withdrawalText(r){
  return ['Eingangsbestätigung / Withdrawal receipt','Hiermit widerrufe ich den Vertrag. / I withdraw from the contract.', 'Name: '+r.name,'Vertrag / Contract: '+r.booking,'Bestätigung an / Send receipt to: '+r.email,'Eingang / Received: '+r.received].join('\n');
 }
+function benefitPortal(parent,token,completed){
+ const form=document.createElement('form');
+ form.innerHTML='<label>Private code from your salon<input required autocomplete="off" name="code" maxlength="36" minlength="36"></label><button class="secondary" value="balances">View balances</button><button class="secondary" value="unsubscribe">Stop marketing and view balances</button>'+(completed?'<button class="secondary" value="appeal" formnovalidate>Request another review of a hidden rating</button>':'')+'<p role="status"></p>';
+ parent.append(form);
+ const status=form.querySelector('p');
+ form.onsubmit=async e=>{
+  e.preventDefault();if(form.hasAttribute('aria-busy'))return;
+  const op=e.submitter?.value||'balances',code=form.elements.code.value.trim();
+  form.setAttribute('aria-busy','true');status.textContent='Checking…';form.reset();
+  try{
+   const result=await supabaseRpc('portal_guest',{p_token:token,p:op==='appeal'?{op}:{op,code}});
+   status.textContent=op==='appeal'?(result?'Appeal submitted.':'No eligible rating.'):(op==='unsubscribe'?'Marketing stopped. ':'')+(result.map(r=>r.kind+' · '+(r.kind==='gift'?money(r.balance/100):r.balance)+' · '+r.expires).join(' / ')||'No active benefits.');
+  }catch{status.textContent='Not confirmed. Check your link and request a fresh code from the salon.';}
+  finally{form.removeAttribute('aria-busy');}
+ };
+}
 async function guestRights(token,booking){
  const parent=$('#guestManageDate')?.parentElement?.parentElement;
  if(!parent)return;
+ benefitPortal(parent,token,booking.status==='completed');
  if(booking.status==='completed'){
   const f=document.createElement('form');
   f.innerHTML='<label>Stars (1–5)<input type="number" min="1" max="5" required name="stars"></label><label>Public review after moderation. Omit personal information.<textarea name="note" maxlength="400" required></textarea></label><button class="secondary">Submit review</button><p role="status"></p>';

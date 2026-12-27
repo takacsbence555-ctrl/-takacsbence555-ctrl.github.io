@@ -115,7 +115,13 @@ clone((ROOT/'product/visits.pending.sql').read_text())
 fourteen=save(14)
 clone((ROOT/'product/administration.pending.sql').read_text())
 fifteen=save(15)
+clone((ROOT/'product/portal.pending.sql').read_text())
+sixteen=save(16)
+fresh(sixteen)
+assert clone("select not has_function_privilege('anon','public.portal_admin(jsonb)','execute') and has_function_privilege('anon','public.portal_guest(uuid,jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.portal_pass','select')")=='t'
+print('PASS portal restore 16 and access checks')
 fresh(fifteen)
+assert clone("select to_regclass('kavelyq_private.portal_pass') is null")=='t'
 assert clone("select not has_function_privilege('anon','public.commercial_ops(jsonb)','execute') and has_function_privilege('anon','public.find_salons(jsonb)','execute')")=='t'
 for table in 'stocktake return_credit reward_event templates share_rule proposal'.split():
     assert clone(f"""select relrowsecurity and not exists(select from unnest(array['anon','authenticated']) r where has_table_privilege(r::name,c.oid,'select,insert,update,delete,truncate,references,trigger')) from pg_class c where oid='kavelyq_private.{table}'::regclass""")=='t',table
@@ -155,9 +161,9 @@ subprocess.run(db+['createdb','-U','postgres',target],check=True)
 restore()
 assert clone(absent)=='t' and clone(preflight)==baseline and fingerprint()==before
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
-assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15]
+assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15,16]
 vault.close()
-print('PASS encrypted CMS clone recovery at checkpoints 15 14 13 12 11 10 9 8 6 0')
+print('PASS encrypted CMS clone recovery at checkpoints 16 15 14 13 12 11 10 9 8 6 0')
 sql((ROOT/paths[0]).read_text())
 sql((ROOT/paths[4]).read_text())
 
