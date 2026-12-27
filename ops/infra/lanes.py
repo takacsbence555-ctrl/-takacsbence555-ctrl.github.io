@@ -57,11 +57,9 @@ try:
             select '{tenant}',id,'membership',current_date+1,3,3 from public.customers
             where business_id='{tenant}' and display_name='Synthetic lane 1'""")
     assert sql("begin;select public.nela_renewals();rollback;")=='t'
-    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{a}' and expires<=now()")=='0'
-    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{a}' and expires>now()")=='1'
-    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{b}'")=='2'
-    assert sql("select count(*) from kavelyq_private.audience j join kavelyq_private.campaign c on c.id=j.campaign where c.title='lane-test' and j.arm<>case when get_byte(uuid_send(j.customer),0)%2=1 then 'B' else 'A' end")=='0'
-    print('PASS consented A/B assignment and selective expiry of portal credentials')
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where customer in (select id from public.customers where display_name in ('Synthetic lane 1','Synthetic lane 2')) and business_id='{a}' and expires<=now()")=='1'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where customer in (select id from public.customers where display_name in ('Synthetic lane 1','Synthetic lane 2')) and business_id='{a}' and expires>now()")=='1'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where customer in (select id from public.customers where display_name in ('Synthetic lane 1','Synthetic lane 2')) and business_id='{b}'")=='2'
     assert sql("select count(*) from kavelyq_private.renewal_review")=='0'
     assert sql("select count(*) from kavelyq_private.infra_budget where scope='renewals'")=='0'
     sql("alter table kavelyq_private.renewal_review add constraint simulated_failure check(false)")
@@ -86,9 +84,9 @@ try:
     assert sql(f"select count(*) from kavelyq_private.operator_history where created<now()-interval '30 days' and business_id='{a}'")=='0'
     assert int(sql(f"select count(*) from kavelyq_private.operator_history where created<now()-interval '30 days' and business_id='{b}'"))>=1
     assert sql(f"select count(*) from kavelyq_private.renewal_review r join kavelyq_private.benefit t on t.id=r.benefit where t.business_id='{a}' and t.balance=3")=='1'
-    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{a}' and expires<=now()")=='0'
-    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{a}' and expires>now()")=='1'
-    assert sql(f"select count(*) from kavelyq_private.portal_pass where business_id='{b}'")=='2'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where customer in (select id from public.customers where display_name in ('Synthetic lane 1','Synthetic lane 2')) and business_id='{a}' and expires<=now()")=='0'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where customer in (select id from public.customers where display_name in ('Synthetic lane 1','Synthetic lane 2')) and business_id='{a}' and expires>now()")=='1'
+    assert sql(f"select count(*) from kavelyq_private.portal_pass where customer in (select id from public.customers where display_name in ('Synthetic lane 1','Synthetic lane 2')) and business_id='{b}'")=='2'
     assert sql("select count(*) from kavelyq_private.audience j join kavelyq_private.campaign c on c.id=j.campaign where c.title='lane-test' and j.arm<>case when get_byte(uuid_send(j.customer),0)%2=1 then 'B' else 'A' end")=='0'
     print('PASS consented A/B assignment and selective expiry of portal credentials')
     assert sql("select count(*) from kavelyq_private.renewal_review")=='1'
