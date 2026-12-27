@@ -210,5 +210,15 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   assert.equal(writes.find(p=>p.op==='analyse').topic,'revenue');
   x.w.close();
  });
+ await test('subscription test panel opens, ignores late response after closing and can reopen',async()=>{
+  const x=setup();await settle();x.w.__auditOwner();
+  let resolve;
+  const response={ok:true,status:200,text:async()=>JSON.stringify({business:'audit',sandbox:true,documents:[],plans:[],state:'none'})};
+  x.w.fetch=async()=>new Promise(r=>resolve=r);
+  const pending=x.w.inspectSandbox();await settle();x.w.closeDrawer();
+  resolve(response);await pending;await settle();assert(!x.q('#testLedger [data-sim=start]'));
+  x.w.fetch=async()=>response;
+  await x.w.inspectSandbox();await settle();assert(x.q('#testLedger [data-sim=start]'));x.w.close();
+ });
  t.dom.window.close();console.log(`${passed} tests passed`);
 })().catch(e=>{console.error(e);process.exit(1)});

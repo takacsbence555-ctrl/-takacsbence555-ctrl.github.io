@@ -47,7 +47,7 @@ test('topic route uses numeric history only and ignores model commands',async()=
  const d=await (await handle(ask('revenue'),env,fake)).json();
  assert.equal(d.delta,-2);assert.equal(d.source,'model');assert.equal(d.requiresApproval,true);
  assert.doesNotMatch(prompt,/isolated-example|sensitive|owner@/);
- const {analyse}=await import('../server/analysis.mjs');
+ const {analyse}=await import('../server/owner-priority.mjs');
  for(const answer of [{analysis:'<script>test</script>',choice:0},{choice:2,analysis:'Invalid value'},{choice:1,analysis:'Invalid payload',execute:true}]){
   assert.equal((await analyse('inventory',[{topic:'inventory',facts:{inventory:0}}],async()=>answer)).source,'rules');
  }
@@ -70,4 +70,14 @@ test('draft separates tax groups and reverses rounding on credit documents',()=>
  assert.deepEqual(d.totals.map(x=>x.tax),[200,100]);
  assert.equal(draft({...p,sequence:2,original:d.number}).gross,-2300);
  assert.throws(()=>draft({...p,rates:[1000]}));assert.throws(()=>draft({...p,issued:'2026-02-31'}));
+});
+test('owner endpoint loads from the infra split allowlist without the ops worker or test register',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'nela-owner-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ for(const name of ['owner-priority.mjs','pilot-adapters.cjs','notifications.cjs','product-runtime.cjs']){
+  fs.copyFileSync(path.resolve(__dirname,'../server',name),path.join(root,name));
+ }
+ const {handle}=await import(require('node:url').pathToFileURL(path.join(root,'owner-priority.mjs')).href);
+ assert.equal((await handle(req(''),{},()=>assert.fail('network'))).status,401);
 });

@@ -2690,12 +2690,11 @@ function sandboxPanel(){
 async function inspectSandbox(){
  const epoch=ownerSessionEpoch,business=ownerDashboardData?.business.id;
  openDrawer('<h2>Subscription sandbox</h2><section id="testLedger"></section><p role="status" id="ledgerStatus"></p>');
- const box=$('#testLedger'),status=$('#ledgerStatus');
+ const revision=drawerRevision,box=$('#testLedger'),status=$('#ledgerStatus');
  const active=()=>epoch===ownerSessionEpoch&&revision===drawerRevision&&box.isConnected&&business===ownerDashboardData?.business.id;
  let busy=false;
  async function load(p={}){
   if(busy||!active())return;
-  if(!current())return;
   busy=true;status.textContent='Checking…';
   try{
    if(p.op)await ownerRpc('owner_sandbox',{p});
@@ -2832,7 +2831,7 @@ function livePerformancePanel(){const zone=ownerDashboardData.business.timezone|
 function openPublicWaitlist(){
  if(!bookingCatalogReady||!selectedServiceSlug())return toast('Choose a service first');
  openDrawer('<h2>Join the waitlist</h2><p>A saved request does not reserve an appointment. No messages are sent by this platform yet.</p><label>Name<input id="waitName" autocomplete="name" maxlength="120"></label><label>Email<input id="waitEmail" type="email" autocomplete="email"></label><label>Phone<input id="waitPhone" type="tel" autocomplete="tel"></label><label>From<input id="waitFrom" type="date" value="'+escLive(bookingDate)+'"></label><label>Until<input id="waitTo" type="date" value="'+escLive(bookingDate)+'"></label><label><input id="waitConsent" type="checkbox"> I permit contact about this waitlist request.</label><p id="waitResult" role="status"></p><button id="waitSubmit" class="primary">Save request</button>');
- $('#waitSubmit').onclick=async()=>{const b=$('#waitSubmit'),out=$('#waitResult');b.disabled=true;try{const r=await supabaseRpc('join_public_waitlist',{p_business_slug:BOOKING_BUSINESS,p_service_slug:selectedServiceSlug(),p_staff_slug:state.barber==='First available'?null:selectedStaffSlug(),p_name:$('#waitName').value.trim(),p_email:$('#waitEmail').value.trim()||null,p_phone:$('#waitPhone').value.trim()||null,p_date_from:$('#waitFrom').value,p_date_to:$('#waitTo').value,p_contact_permission:$('#waitConsent').checked});if(!r?.id||!r.manage_token)throw new Error('Invalid response');const url=new URL(location.href);url.search='';url.searchParams.set('salon',BOOKING_BUSINESS);url.hash=new URLSearchParams({withdraw_waitlist:r.manage_token}).toString();out.textContent='Request saved. No message has been sent. Keep this private link to check offers or withdraw: ';const link=document.createElement('a');link.href=url.href;link.textContent='Check offer or withdraw this request';out.append(link);b.remove();}catch{out.textContent='Request was not saved. Check contact details, permission and a date range of up to 30 days.';b.disabled=false;}};
+ $('#waitSubmit').onclick=async()=>{const b=$('#waitSubmit'),out=$('#waitResult');b.disabled=true;try{const r=await supabaseRpc('join_public_waitlist',{p_business_slug:BOOKING_BUSINESS,p_service_slug:selectedServiceSlug(),p_staff_slug:state.barber==='First available'?null:selectedStaffSlug(),p_name:$('#waitName').value.trim(),p_email:$('#waitEmail').value.trim()||null,p_phone:$('#waitPhone').value.trim()||null,p_date_from:$('#waitFrom').value,p_date_to:$('#waitTo').value,p_contact_permission:$('#waitConsent').checked});if(!r?.id||!r.manage_token)throw new Error('Invalid response');const url=new URL(location.href);url.search='';url.searchParams.set('salon',BOOKING_BUSINESS);url.hash=new URLSearchParams({withdraw_waitlist:r.manage_token}).toString();out.textContent='Request saved. No message has been sent. Keep this private link to check offers or withdraw: ';const link=document.createElement('a');link.href=url.href;link.textContent='Withdraw this request';out.append(link);b.remove();}catch{out.textContent='Request was not saved. Check contact details, permission and a date range of up to 30 days.';b.disabled=false;}};
 }
 async function openIntelligenceReview(){
  openDrawer('<h2>Business intelligence</h2><p id="intelligenceResult" role="status">Loading recorded data…</p>');
