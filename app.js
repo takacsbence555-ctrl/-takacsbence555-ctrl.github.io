@@ -182,7 +182,9 @@ async function openDesk(){
     form('listing',input('city','City','text','maxlength="64" value="'+escape(d.listing?.city||'')+'"')+pick('enabled','Visibility',[{id:'false',name:'Private'},{id:'true',name:'List when eligible'}]),'Save directory settings')+
     d.ratings.map(r=>'<p>'+escLive(r.stars)+'/5 · '+escape(r.text)+' · '+r.state+'</p>'+form('moderate',record(r.id)+pick('state','Decision',['hidden','published']),'Moderate review')).join('');
   }
-  if(view==='sales'){
+  if(view==='sales'&&ownerDashboardData.business.currency&&ownerDashboardData.business.currency!=='EUR'){
+   html='<p role="status">Test checkout is available for EUR salons only. Your existing business currency is unchanged.</p>';
+  }else if(view==='sales'){
    const csv=['document;date;type;gross_cents;tax_cents;net_cents;bps;currency',...d.ledger.map(r=>[r.document.number,r.created,r.kind,r.cents,r.tax_cents,r.document.net,r.tax_bps,'EUR'].join(';'))].join('\r\n');
    html='<p>TEST ONLY · EUR · No payment, tax invoice or fiscal receipt. Latest 200 sandbox events.</p>'+
     download('sandbox.csv',csv,'Save accounting sample')+form('sale',ref+pick('kind','Operation',['deposit','balance','no_show'])+num('units','Amount in cents',100000000,1)+num('bps','Tax basis points · 100 = 1%',10000),'Simulate transaction')+

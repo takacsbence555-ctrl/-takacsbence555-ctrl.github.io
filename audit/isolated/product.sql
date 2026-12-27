@@ -1,6 +1,6 @@
 begin;
 do $test$
-declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;ticket uuid; room_id uuid;
+declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;ticket uuid; room_id uuid; second_ticket uuid;
 begin
  select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and not exists(select from kavelyq_private.resources where business_id=m.business_id) and not exists(select from kavelyq_private.test_ledger l where l.business_id=m.business_id) and (select count(*) from public.business_members mb where mb.user_id=m.user_id and mb.role in ('owner','manager'))=1 and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.material ma where ma.business_id=m.business_id) and exists(select from public.staff_services ss where ss.staff_id=s.id and ss.service_id=d.id) and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) order by m.business_id,s.id,d.id limit 1;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
@@ -142,8 +142,11 @@ begin
  assert chosen->>'offer' is not null;
  assert chosen->>'service' is not null and chosen->>'price'='3500';
  begin
+ insert into public.waitlist_requests(business_id,service_id,staff_id,display_name,email,date_from,date_to,contact_permission,created_at)
+ values(b,sv,st,'Next guest','next@example.invalid','2037-01-05','2037-01-05',true,now()+interval '1 second') returning manage_token into second_ticket;
  update kavelyq_private.slot_offer set expires=now()-interval '1 second' where id=(chosen->>'offer')::uuid;
  assert public.waitlist_offer(ticket,(chosen->>'offer')::uuid)='{}'::jsonb;
+ assert public.waitlist_offer(second_ticket)->>'offer' is not null;
  raise exception 'undo expiry';
  exception when raise_exception then assert sqlerrm='undo expiry';end;
  assert public.waitlist_offer(ticket,(chosen->>'offer')::uuid)->>'booking_id' is not null;
@@ -179,6 +182,11 @@ begin
  perform public.business_tools('{"op":"forget"}');
  select booking into strict dest from kavelyq_private.visit where position=1 and booking in(select id from public.bookings where business_id=b);
  payload:=jsonb_build_object('op','sale','booking',dest,'kind','deposit','units',1200,'bps',2000,'revision',0);
+ -- The fixture may select a GBP salon from the browser journeys.
+ update public.businesses set currency='GBP' where id=b;
+ begin perform public.business_tools(payload);raise exception 'foreign currency';exception when raise_exception then assert sqlerrm='EUR_ONLY';end;
+ assert not exists(select from kavelyq_private.sandbox_sale where booking=dest);
+ update public.businesses set currency='EUR' where id=b;
  assert public.business_tools(payload)->>'tax'='200';
  begin perform public.business_tools(payload); raise exception 'repeat';exception when raise_exception then assert sqlerrm='STALE';end;
  assert public.business_tools(payload||jsonb_build_object('kind','refund','units',600,'revision',1,'id',public.business_tools('{}')#>>'{ledger,0,id}'))->>'tax'='-100';
@@ -191,6 +199,22 @@ begin
  update public.bookings set status='no_show' where id=dest;
  assert public.business_tools(payload||jsonb_build_object('kind','no_show','booking',dest))->>'gross'='1200';
  begin perform public.business_tools(payload||jsonb_build_object('kind','no_show','booking',dest,'revision',1,'units',2400));raise exception 'overcharge';exception when raise_exception then assert sqlerrm='CHARGE_LIMIT';end;
+ -- Advance only the disposable sandbox clock, never an actual entitlement.
+ begin perform public.owner_sandbox('{"op":"renew","revision":5}');raise exception 'early renewal';exception when raise_exception then assert sqlerrm='INVALID_TRANSITION';end;
+ perform public.owner_sandbox('{"op":"change","code":"solo","revision":5}');
+ assert public.owner_sandbox('{}')#>>'{documents,0,sites}'='1';
+ perform public.owner_sandbox('{"op":"settle","revision":6}');
+ update kavelyq_private.test_ledger set through_date=now()-interval '1 second' where business_id=b and revision=7;
+ assert public.owner_sandbox('{}')->>'entitled'='false';
+ perform public.owner_sandbox('{"op":"renew","revision":7}');
+ perform public.owner_sandbox('{"op":"settle","revision":8}');
+ perform public.owner_sandbox('{"op":"cancel","revision":9}');
+ update kavelyq_private.test_ledger set through_date=now()-interval '1 second' where business_id=b and revision=10;
+ begin perform public.owner_sandbox('{"op":"resume","revision":10}');raise exception 'expired resume';exception when raise_exception then assert sqlerrm='INVALID_TRANSITION';end;
+ perform public.owner_sandbox('{"op":"close","revision":10}');
+ assert public.owner_sandbox('{}')->>'state'='closed';
+ perform public.owner_sandbox('{"op":"start","code":"team","revision":11}');
+ assert public.owner_sandbox('{}')->>'state'='pending';
  assert public.business_tools('{"op":"history"}')='[]'::jsonb;
  update public.bookings set customer_id=null where id=bk;
  assert not exists(select from kavelyq_private.feedback where booking=bk);

@@ -94,6 +94,37 @@ begin
 end $$;
 create trigger waitlist_hold after update of status on public.bookings for each row execute function kavelyq_private.offer_slot();
 create trigger waitlist_release after update of status,contact_permission on public.waitlist_requests for each row execute function kavelyq_private.offer_slot();
+-- Advance an expired reservation on the next private waitlist check.
+-- Only move forward through the queue and never revive a booked or disabled slot.
+create index offer_expiry on kavelyq_private.slot_offer(business_id,service,expires) where claimed is null;
+create function kavelyq_private.advance_offers(b uuid,v uuid) returns void language plpgsql security definer set search_path='' as $$
+declare prev record;candidate uuid;biz public.businesses;day0 date;
+begin
+ if to_regclass('kavelyq_private.pilot_terms') is null then return;end if;
+ if not exists(select from kavelyq_private.pilot_terms where business_id=b and intake='reservation' and valid_until>now() and waitlist) then return;end if;
+ select * into strict biz from public.businesses where id=b;
+ for prev in select h.*,w.created_at as joined from kavelyq_private.slot_offer h
+ join public.waitlist_requests w on w.id=h.request and w.business_id=b
+ where h.business_id=b and h.service=v and h.expires<=clock_timestamp() and h.claimed is null
+ order by h.expires limit 20 for update of h skip locked loop
+ delete from kavelyq_private.slot_offer where id=prev.id;
+ if prev.starts<=clock_timestamp() then continue;end if;
+ day0:=(prev.starts at time zone biz.timezone)::date;
+ select w.id into candidate from public.waitlist_requests w where w.business_id=b and w.service_id=v
+ and (w.created_at,w.id)>(prev.joined,prev.request) and w.status='waiting' and w.contact_permission
+ and day0 between w.date_from and w.date_to and (w.staff_id is null or w.staff_id=prev.staff)
+ and not exists(select from kavelyq_private.slot_offer h where h.request=w.id)
+ order by w.created_at,w.id limit 1 for update of w skip locked;
+ if candidate is null or not exists(select from public.services where id=v and business_id=b and active and make_interval(mins=>duration_minutes)=prev.ends-prev.starts) then continue;end if;
+ if not exists(select from jsonb_array_elements(public.site_availability(biz.public_slug,
+ (select public_slug from public.staff where id=prev.staff and business_id=b),
+ (select public_slug from public.services where id=v and business_id=b),day0)) a
+ where (a->>'time')::time=(prev.starts at time zone biz.timezone)::time) then continue;end if;
+ insert into kavelyq_private.slot_offer(request,business_id,staff,service,starts,ends,expires)
+ values(candidate,b,prev.staff,v,prev.starts,prev.ends,least(prev.starts,clock_timestamp()+interval '15 minutes'));
+ end loop;
+end $$;
+revoke all on function kavelyq_private.advance_offers(uuid,uuid) from public,anon,authenticated;
 create function public.waitlist_offer(p_token uuid,p_accept uuid default null) returns jsonb language plpgsql security definer set search_path='' as $$
 declare w public.waitlist_requests;h kavelyq_private.slot_offer;biz public.businesses;local_start timestamp;result jsonb;
 begin
@@ -101,6 +132,9 @@ begin
  if not found then return '{}'::jsonb;end if;
  perform pg_advisory_xact_lock(hashtextextended(w.business_id::text,0));
  select * into w from public.waitlist_requests where manage_token=p_token and contact_permission and status='waiting' for update;
+ if not found then return '{}'::jsonb;end if;
+ if to_regclass('kavelyq_private.pilot_terms') is null then return '{}'::jsonb;end if;
+ perform kavelyq_private.advance_offers(w.business_id,w.service_id);
  select * into h from kavelyq_private.slot_offer where request=w.id and claimed is null and expires>clock_timestamp() for update;
  if not found then return '{}'::jsonb;end if;
  if not exists(select from kavelyq_private.pilot_terms where business_id=w.business_id and intake='reservation' and valid_until>now() and waitlist) then return '{}'::jsonb;end if;

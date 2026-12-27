@@ -55,10 +55,14 @@ print(json.dumps({'isolated_migration_order':paths,'transactional_rollback':True
 import uuid
 target='qa_cutover_'+uuid.uuid4().hex
 db=COMMAND[:COMMAND.index('psql')]
-snapshot=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc','postgres'])
+from checkpoint import Checkpoints
+vault=Checkpoints()
+def save(position,name=target):
+    return vault.seal(position,subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',name]))
+snapshot=save(0,'postgres')
 subprocess.run(db+['createdb','-U','postgres',target],check=True)
 def restore():
-    subprocess.run(db+['pg_restore','-U','postgres','-d',target,'--clean','--if-exists','--exit-on-error','--single-transaction'],input=snapshot,check=True)
+    subprocess.run(db+['pg_restore','-U','postgres','-d',target,'--clean','--if-exists','--exit-on-error','--single-transaction'],input=vault.open(snapshot),check=True)
 def clone(statement):
     return subprocess.check_output(COMMAND+['-d',target],input=statement.encode()).decode().strip()
 restore()
@@ -66,11 +70,11 @@ baseline=clone(preflight)
 def fresh(archive):
     subprocess.run(db+['dropdb','-U','postgres',target],check=True)
     subprocess.run(db+['createdb','-U','postgres',target],check=True)
-    subprocess.run(db+['pg_restore','-U','postgres','-d',target,'--exit-on-error','--single-transaction'],input=archive,check=True)
+    subprocess.run(db+['pg_restore','-U','postgres','-d',target,'--exit-on-error','--single-transaction'],input=vault.open(archive),check=True)
 for name in paths[:6]:
     clone((ROOT/name).read_text())
 checkpoint=clone(preflight)
-six=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+six=save(6)
 absent="select to_regclass('kavelyq_private.site_shifts') is null and to_regclass('kavelyq_private.withdrawals') is null"
 def verify_six():
     fresh(six)
@@ -86,9 +90,10 @@ assert clone("""select count(*) from pg_trigger where tgenabled in ('O','A') and
 print('PASS eight migrations, eight protected tables, four RPC ACLs and six triggers')
 assert json.loads(clone(preflight))==report
 assert clone("select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef and proconfig=array['search_path=public'] and has_function_privilege('authenticated',oid,'execute')")=='0'
-eight=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+eight=save(8)
 clone((ROOT/'product/commerce.pending.sql').read_text())
 assert clone("select to_regclass('kavelyq_private.orders') is not null")=='t'
+nine=save(9)
 clone((ROOT/'product/simulation.pending.sql').read_text())
 assert clone("select to_regclass('kavelyq_private.test_ledger') is not null")=='t'
 for table in 'model_policy material orders recipe capacity test_plans test_ledger sim_queue'.split():
@@ -96,15 +101,18 @@ for table in 'model_policy material orders recipe capacity test_plans test_ledge
 for fn in ['owner_priority()', 'owner_supply(jsonb)', 'owner_sandbox(jsonb)', 'owner_simulation(boolean,boolean)']:
     assert clone(f"""select prosecdef and 'search_path=""'=any(proconfig) and has_function_privilege('authenticated',oid,'execute') and not has_function_privilege('anon',oid,'execute') from pg_proc where oid='public.{fn}'::regprocedure""")=='t',fn
 print('PASS commerce and simulation ACLs, eight new RLS tables')
-ten=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+ten=save(10)
 clone((ROOT/'product/stock-integrity.pending.sql').read_text())
 assert clone("select not has_function_privilege('authenticated','kavelyq_private.protect_stock()','execute') and not has_function_privilege('anon','kavelyq_private.protect_stock()','execute')")=='t'
-eleven=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+eleven=save(11)
 clone((ROOT/'product/salon.pending.sql').read_text())
 assert clone("select not has_function_privilege('anon','public.salon_desk(jsonb)','execute') and has_function_privilege('authenticated','public.salon_desk(jsonb)','execute')")=='t'
-twelve=subprocess.check_output(db+['pg_dump','-U','postgres','-Fc',target])
+twelve=save(12)
 clone((ROOT/'product/business.pending.sql').read_text())
 assert clone("select not has_function_privilege('anon','public.business_tools(jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.operator_history','select')")=='t'
+thirteen=save(13)
+fresh(thirteen)
+assert clone("select to_regprocedure('public.business_tools(jsonb)') is not null and to_regclass('kavelyq_private.loyalty') is not null")=='t'
 for table in 'resources offering busy visit slot_offer lot benefit redemption loyalty commission campaign audience feedback listing sandbox_sale operator_history'.split():
     assert clone(f"""select relrowsecurity and not exists(select from unnest(array['anon','authenticated']) r where has_table_privilege(r::name,c.oid,'select,insert,update,delete,truncate,references,trigger')) from pg_class c where oid='kavelyq_private.{table}'::regclass""")=='t',table
 for fn in ['staff_capacity()', 'business_tools(jsonb)', 'salon_desk(jsonb)']:
@@ -119,6 +127,8 @@ print('PASS salon rollback to checkpoint 11')
 fresh(ten)
 assert clone("select to_regprocedure('kavelyq_private.protect_stock()') is null and to_regclass('kavelyq_private.test_ledger') is not null")=='t'
 print('PASS stock guard rollback to checkpoint 10')
+fresh(nine)
+assert clone("select to_regclass('kavelyq_private.test_ledger') is null and to_regclass('kavelyq_private.orders') is not null")=='t'
 fresh(eight)
 assert clone("select to_regclass('kavelyq_private.test_ledger') is null")=='t'
 assert clone("select to_regclass('kavelyq_private.orders') is null and to_regclass('kavelyq_private.withdrawals') is not null")=='t' and json.loads(clone(preflight))==report
@@ -131,6 +141,9 @@ subprocess.run(db+['createdb','-U','postgres',target],check=True)
 restore()
 assert clone(absent)=='t' and clone(preflight)==baseline and fingerprint()==before
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
+assert sorted(vault.digests)==[0,6,8,9,10,11,12,13]
+vault.close()
+print('PASS encrypted CMS clone recovery at checkpoints 13 12 11 10 9 8 6 0')
 sql((ROOT/paths[0]).read_text())
 sql((ROOT/paths[4]).read_text())
 
