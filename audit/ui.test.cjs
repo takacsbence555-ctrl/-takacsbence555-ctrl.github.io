@@ -187,7 +187,7 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   const writes=[];
   x.w.fetch=async(u,o)=>{
    const p=JSON.parse(o?.body||'{}').p;
-   if(p?.op)writes.push(p);
+   if(p?.op&&p.op!=='read')writes.push(p);
    return {ok:true,status:200,text:async()=>JSON.stringify(u.endsWith('/salon_desk')?a:d)};
   };
   for(const id of ['locations','calendar','staff','customers','settings','money','inventory','operator','grow','impact']){
@@ -219,6 +219,22 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   resolve(response);await pending;await settle();assert(!x.q('#testLedger [data-sim=start]'));
   x.w.fetch=async()=>response;
   await x.w.inspectSandbox();await settle();assert(x.q('#testLedger [data-sim=start]'));x.w.close();
+ });
+ await test('guest visit builder retains ordered service and employee choices and quoted prices',async()=>{
+  const x=setup(undefined,true);await settle();
+  const calls=[];
+  x.w.fetch=async(u,o)=>{
+   const p=JSON.parse(o.body).p;calls.push(p);
+   return {ok:true,status:200,text:async()=>JSON.stringify(u.endsWith('/visit_options')?[{time:'10:00',site:'qa',prices:[1200,3000],total:4200}]:{manage_token:'issued'})};
+  };
+  x.w.buildVisit({business:{name:'Salon'},services:[{name:'One',public_slug:'a'},{name:'Two',public_slug:'b'}],staff:[{display_name:'First',public_slug:'s1'},{display_name:'Second',public_slug:'s2'}]});
+  x.q('#moreParts').click();x.q('#visitParts button').click();
+  x.qa('#visitParts select[name=staff]')[1].value='s2';x.qa('#visitParts select[name=service]')[1].value='b';
+  x.q('#visitSearch input').value='2030-10-10';x.q('#visitSearch').requestSubmit();await settle();
+  const f=x.q('#visitChoices form');
+  f.elements.guest.value='Sample';f.elements.email.value='visit@example.invalid';f.querySelector('[type=checkbox]').checked=true;
+  f.requestSubmit();await settle();assert.equal(calls[1].parts[1].staff,'s2');assert.deepEqual(calls[1].prices,[1200,3000]);
+  assert.match(x.q('#visitChoices a').href,/#manage=issued/);x.w.close();
  });
  t.dom.window.close();console.log(`${passed} tests passed`);
 })().catch(e=>{console.error(e);process.exit(1)});

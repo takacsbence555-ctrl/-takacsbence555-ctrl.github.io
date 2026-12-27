@@ -16,7 +16,7 @@ This register supersedes earlier product scope notes for the release branch only
 | T | Restrict staff to assigned sites | roster_access and staff_capacity, revoked user test | delegated editing |
 | N | Restrict services and prices by branch | offering, SQL booked cents | external price feeds |
 | N | Exclude room, chair and device overlaps | busy range constraint | pooled alternatives, maintenance |
-| T | Book consecutive services atomically | bundle RPC, 8 parts, owner form 3 | guest cart, multi-staff and group changes |
+| T | Book consecutive services atomically | bundle RPC, 8 parts, owner form 3 | guest cart via visit_options, reserve_visit and manage_visit. Verify real calendar onboarding |
 | F | Add and withdraw a waitlist request | private token and consent | delivery to real device |
 | F | Hold first matching cancellation | offer_slot, waitlist_offer, single-use acceptance | outbound notice and continuous scheduler. Rotation runs on private link access |
 | B | Record client activity and consent | CRM journeys and suppression tests | customer account portal |
@@ -43,9 +43,9 @@ This register supersedes earlier product scope notes for the release branch only
 
 ## Release contract
 
-Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Its eleven-step result does not cover these extensions. The topic adapter ships inside server/owner-priority.mjs so the infrastructure split allowlist stays unchanged. Keep test-register.cjs out of the public bundle.
+Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql and product/visits.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Its eleven-step result does not cover these extensions. The topic adapter ships inside server/owner-priority.mjs so the infrastructure split allowlist stays unchanged. Keep test-register.cjs out of the public bundle.
 
-Before a release, pause writers and schedulers, retain a verified encrypted pre-change snapshot and manifest, rehearse restoring into a separate clean database, compare object counts, ACLs, invitation and tenant guards, and smoke-test both owner and guest roles. On failure keep traffic closed. Restore to a new target and reconcile post-snapshot writes before any authorized switch. Do not drop live tables. Checkpoints 13, 12, 11, 10, 9, 8, 6 and 0 in migrations.py are disposable CMS restores. Run the independent age test on the populated synthetic database.
+Before a release, pause writers and schedulers, retain a verified encrypted pre-change snapshot and manifest, rehearse restoring into a separate clean database, compare object counts, ACLs, invitation and tenant guards, and smoke-test both owner and guest roles. On failure keep traffic closed. Restore to a new target and reconcile post-snapshot writes before any authorized switch. Do not drop live tables. Checkpoints 14, 13, 12, 11, 10, 9, 8, 6 and 0 in migrations.py are disposable CMS restores. Run the independent age test on the populated synthetic database.
 
 ## Austria and external services
 

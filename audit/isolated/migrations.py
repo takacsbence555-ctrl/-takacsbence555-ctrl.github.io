@@ -111,7 +111,13 @@ twelve=save(12)
 clone((ROOT/'product/business.pending.sql').read_text())
 assert clone("select not has_function_privilege('anon','public.business_tools(jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.operator_history','select')")=='t'
 thirteen=save(13)
+clone((ROOT/'product/visits.pending.sql').read_text())
+fourteen=save(14)
+fresh(fourteen)
+assert clone("select not has_function_privilege('anon','public.team_time(jsonb)','execute') and has_function_privilege('anon','public.manage_visit(uuid,jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.leave_period','select')")=='t'
+print('PASS visit restore 14 and access checks')
 fresh(thirteen)
+assert clone("select to_regclass('kavelyq_private.leave_period') is null")=='t'
 assert clone("select to_regprocedure('public.business_tools(jsonb)') is not null and to_regclass('kavelyq_private.loyalty') is not null")=='t'
 for table in 'resources offering busy visit slot_offer lot benefit redemption loyalty commission campaign audience feedback listing sandbox_sale operator_history'.split():
     assert clone(f"""select relrowsecurity and not exists(select from unnest(array['anon','authenticated']) r where has_table_privilege(r::name,c.oid,'select,insert,update,delete,truncate,references,trigger')) from pg_class c where oid='kavelyq_private.{table}'::regclass""")=='t',table
@@ -141,9 +147,9 @@ subprocess.run(db+['createdb','-U','postgres',target],check=True)
 restore()
 assert clone(absent)=='t' and clone(preflight)==baseline and fingerprint()==before
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
-assert sorted(vault.digests)==[0,6,8,9,10,11,12,13]
+assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14]
 vault.close()
-print('PASS encrypted CMS clone recovery at checkpoints 13 12 11 10 9 8 6 0')
+print('PASS encrypted CMS clone recovery at checkpoints 14 13 12 11 10 9 8 6 0')
 sql((ROOT/paths[0]).read_text())
 sql((ROOT/paths[4]).read_text())
 

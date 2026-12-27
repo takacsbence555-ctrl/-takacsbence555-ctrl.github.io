@@ -21,3 +21,4 @@ subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'
 
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/salon.pending.sql').read_bytes(),check=True)
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/business.pending.sql').read_bytes(),check=True)
+subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/visits.pending.sql').read_bytes(),check=True)

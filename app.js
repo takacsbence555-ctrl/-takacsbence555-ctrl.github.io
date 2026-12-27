@@ -163,6 +163,13 @@ async function openDesk(){
    html=form('commission',employee+input('day','Effective from','date')+num('bps','Commission in basis points · 100 = 1%',10000),'Save rate')+
    '<h3>Last 30 days · estimated commission</h3>'+d.performance.map(t=>'<p>'+escape(t.display_name)+' · '+t.visits+' visits · '+escape(fmt(t.gross))+' · '+escape(fmt(t.commission))+' commission</p>').join('');
   }
+  if(view==='team'&&d.team?.periods){
+   html+='<h3>Leave and cover</h3><p>Cover moves existing visits only. Removing leave does not move them back.</p>'+
+    form('leave',employee+pick('cover','Cover',a.staff,'No existing visits')+input('start','From · '+escape(a.zone),'datetime-local')+input('end','Until · '+escape(a.zone),'datetime-local'),'Record leave')+
+    d.team.periods.map(l=>form('remove_leave',record(l.id)+'<p>'+label(a.staff,l.staff)+' · '+escape(l.start)+' – '+escape(l.end)+'</p>','Remove leave')).join('');
+   if(a.sites.length&&d.team.members.length)html+='<h3>Site supervisors</h3><p>View occupancy and confirm pending appointments only.</p>'+form('delegate',pick('site','Location',a.sites)+pick('member','Staff account',d.team.members),'Grant access');
+   html+=d.team.delegates.map(t=>form('revoke',hidden('member',t.member)+hidden('site',t.site)+'<p>'+label(a.sites,t.site)+' · '+escape(t.member)+'</p>','Revoke access')).join('');
+  }
   if(view==='benefits'){
    html='<p>Internal credits only. Gift balances use cents. Memberships and packages use visits. No payment is taken.</p>'+
     '<p>Automatic points per completed visit · '+(d.loyalty?.points||0)+'</p>'+
@@ -226,12 +233,14 @@ async function openDesk(){
   if(!current())return;
   busy=true;status.textContent='Checking…';box.setAttribute('aria-busy','true');
   try{
-   if(p)await ownerRpc(['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
+   if(p)await ownerRpc(['leave','remove_leave','delegate','revoke'].includes(p.op)?'team_time':['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
    if(!current())return;
    const a=await ownerRpc('salon_desk',{p:filter});
    if(!current())return;
    const d=await ownerRpc('business_tools',{p:{}});
    if(!current()||a?.business!==business||d?.business!==business)throw Error();
+   if(view==='team'){try{d.team=await ownerRpc('team_time',{p:{op:'read'}});}catch{}}
+   if(!current())return;
    render(a,d);status.textContent=p?'Recorded. No external actions.':'';
    if(view==='marketing'){
     clearTimeout(box.processTimer);
@@ -1894,7 +1903,7 @@ async function resumeOwnerSignIn(){
    showOwnerGate('Assigned site schedule');
    const roster=document.createElement('section');roster.id='staffSchedule';
    roster.innerHTML='<h2>Upcoming shifts</h2>'+(shifts.map(h=>'<p>'+escLive(h.site)+' · '+escLive(h.staff)+' · '+escLive(new Date(h.start).toLocaleString('en-GB',{timeZone:h.zone}))+' – '+escLive(new Date(h.end).toLocaleString('en-GB',{timeZone:h.zone}))+' · '+escLive(h.zone)+'</p>').join('')||'<p>No assigned shifts.</p>');
-   $('#ownerAuthStatus').after(roster);
+   $('#ownerAuthStatus').after(roster);void delegatedCapacity(roster,epoch).catch(()=>{});
    try{
     const rows=await ownerRpc('staff_capacity',{});
     if(epoch===ownerSessionEpoch&&roster.isConnected)roster.insertAdjacentHTML('beforeend','<h2>Reserved slots · next 14 days</h2>'+rows.map(h=>'<p>'+escLive(h.site)+' · '+escLive(h.staff)+' · '+escLive(new Date(h.begins).toLocaleString('en-GB',{timeZone:h.zone}))+' – '+escLive(new Date(h.finishes).toLocaleString('en-GB',{timeZone:h.zone}))+' · '+escLive(h.zone)+'</p>').join(''));
@@ -2278,7 +2287,7 @@ async function openGuestBookingManager(){
   openDrawer('<span class="drawer-kicker">NELAVUDARI · BOOKING</span><h2>'+escLive(x.service_name)+'</h2><p>'+escLive(x.business_name)+' · '+escLive(x.staff_name)+'</p><div class="drawer-section"><div class="detail-grid"><div><small>DATE</small><b>'+date+'</b></div><div><small>TIME</small><b>'+time+'</b></div><div><small>STATUS</small><b>'+escLive(x.status)+'</b></div><div><small>POLICY</small><b>'+x.cancellation_window_hours+'h</b></div></div></div><label>New date<input id="guestManageDate" type="date"></label><button class="secondary" data-action="guest-load-slots">Find times</button><div id="guestManageSlots" class="slot-grid"></div><button class="danger" data-action="guest-self-cancel">Cancel booking</button>');
   $('[data-action="guest-self-cancel"]').disabled=!x.can_cancel;
   $('[data-action="guest-load-slots"]').disabled=!x.can_cancel;
-  void guestRights(token,x);const field=$('#guestManageDate');field.value=formatDateTimeLocalInZone(x.starts_at,x.timezone).slice(0,10);field.min=formatDateTimeLocalInZone(new Date().toISOString(),x.timezone).slice(0,10);
+  void groupControls(token);void guestRights(token,x);const field=$('#guestManageDate');field.value=formatDateTimeLocalInZone(x.starts_at,x.timezone).slice(0,10);field.min=formatDateTimeLocalInZone(new Date().toISOString(),x.timezone).slice(0,10);
  }catch(e){toast("Could not open booking","The management link may no longer be valid.");}
 }
 async function loadGuestManageSlots(){
@@ -2394,6 +2403,11 @@ async function loadBookingCatalog(){
   $('.guest-map-head b').textContent=c.business.name;
   $('.guest-map-foot span').textContent=c.business.address||'Address unavailable';
   const directions=$('[data-action="demo-directions"]');directions.onclick=()=>{if(c.business.address)window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(c.business.address),'_blank','noopener');else toast('Address unavailable');};directions.removeAttribute('data-action');
+  if(siteBooking&&!$('#buildVisit')){
+   const btn=document.createElement('button');btn.id='buildVisit';btn.className='secondary';btn.type='button';
+   btn.textContent=state.guestLang==='EN'?'Book multiple services':'Mehrere Leistungen buchen';
+   btn.onclick=()=>buildVisit(c);$('.service-list').after(btn);
+  }
   bindBookingChoices();restoreRoute();syncGuestBookingSummary();applyGuestLanguage();
  }catch(e){bookingCatalogReady=false;$$('[data-service],[data-barber],[data-time]').forEach(b=>b.disabled=true);bookRefresh();let n=$('#bookingBackendStatus');if(!n){n=document.createElement('p');n.id='bookingBackendStatus';n.setAttribute('role','alert');$('.booking-main').prepend(n);}n.textContent='Online booking is temporarily unavailable. No booking can be confirmed. Please contact the business or reload to retry.';toast('Booking data unavailable','No appointment has been saved.');}
 }
@@ -2923,5 +2937,91 @@ if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalTo
    const rating=s=>s.reviews.length?s.reviews.reduce((n,r)=>n+Number(r.stars),0)/s.reviews.length:0;
    results.innerHTML=rows.filter(s=>(s.name+' '+(s.business_type||'')).toLowerCase().includes(term)&&rating(s)>=stars).sort((a,b)=>rating(b)-rating(a)).map(s=>'<article><h3>'+escLive(s.name)+'</h3><p>'+escLive(s.city)+' · '+escLive(s.business_type||'')+' · '+(s.reviews.length?rating(s).toFixed(1)+'/5 from '+s.reviews.length+' displayed reviews':'No reviews')+'</p>'+s.reviews.map(r=>'<p>'+escLive(r.stars)+'/5 · '+escLive(r.note)+'</p>').join('')+'<a href="?view=booking&amp;salon='+encodeURIComponent(s.public_slug)+'">Book at '+escLive(s.name)+'</a></article>').join('')||'No listed salons.';
   }catch{results.textContent='Search unavailable.';}finally{search.querySelector('button').disabled=false;}
+ };
+}
+
+// Visit builder uses a single guest capability per group. No identity lookup by email.
+function buildVisit(c){
+ const de=state.guestLang!=='EN',tr=(en,german)=>de?german:en;
+ const list=rows=>rows.map(x=>'<option value="'+escLive(x.public_slug)+'">'+escLive(x.name||x.display_name)+'</option>').join('');
+ openDrawer('<h2>'+tr('Plan a visit','Besuch planen')+'</h2><form id="visitSearch"><div id="visitParts"></div><button type="button" class="secondary" id="moreParts">'+tr('Add service','Leistung hinzufügen')+'</button><label>'+tr('Date','Datum')+' · '+escLive(bookingTimeZone)+'<input type="date" name="day" required></label><button class="primary">'+tr('Find consecutive times','Freie Zeiten suchen')+'</button></form><p role="status" id="visitStatus"></p><div id="visitChoices"></div>');
+ const revision=drawerRevision,form=$('#visitSearch'),parts=$('#visitParts'),output=$('#visitChoices'),msg=$('#visitStatus');
+ let seq=0,submitting=false;
+ const clear=()=>{seq++;output.replaceChildren();msg.textContent='';};
+ const add=()=>{
+  if(parts.childElementCount>=8)return;
+  clear();
+  const field=document.createElement('fieldset');
+  field.innerHTML='<legend>'+tr('Service','Leistung')+'</legend><label>'+tr('Service','Leistung')+'<select required name="service">'+list(c.services)+'</select></label><label>'+tr('Professional','Mitarbeiter')+'<select required name="staff">'+list(c.staff)+'</select></label>'+
+   (parts.childElementCount>=2?'<button type="button" class="secondary">'+tr('Remove','Entfernen')+'</button>':'');
+  if(field.querySelector('button'))field.querySelector('button').onclick=()=>{field.remove();clear();$('#moreParts').disabled=false;};
+  parts.append(field);$('#moreParts').disabled=parts.childElementCount===8;
+ };
+ add();add();form.oninput=clear;$('#moreParts').onclick=add;
+ form.onsubmit=async e=>{
+  e.preventDefault();if(submitting)return;
+  clear();const stamp=seq,data=new FormData(form),p={salon:BOOKING_BUSINESS,day:data.get('day'),parts:data.getAll('service').map((service,i)=>({service,staff:data.getAll('staff')[i]}))};
+  msg.textContent='…';
+  try{
+   const slots=await supabaseRpc('visit_options',{p});
+   if(stamp!==seq||revision!==drawerRevision)return;
+   msg.textContent=slots.length?tr('Select a start time','Startzeit wählen'):tr('No shared time. Try other staff or dates.','Kein Termin. Bitte Auswahl ändern.');
+   if(!slots.length)return;
+   const f=document.createElement('form');
+   f.innerHTML='<label>'+tr('Time and full price','Zeit und Gesamtpreis')+'<select name="slot">'+slots.map((s,i)=>'<option value="'+i+'">'+escLive(s.time+' · '+(s.label||c.business.name)+' · '+money(s.total/100))+'</option>').join('')+'</select></label><label>Name<input name="guest" minlength="2" maxlength="120" required></label><label>Email<input type="email" name="email" maxlength="254" required></label><label><input type="checkbox" required> '+tr('I accept the booking and cancellation policy','Ich akzeptiere die Buchungs- und Stornobedingungen')+'</label><button class="primary">'+tr('Book all services','Alle Leistungen buchen')+'</button>';
+   if($('#bookingLegalLinks'))f.prepend(...Array.from($('#bookingLegalLinks').children,a=>a.cloneNode(true)));
+   output.append(f);
+   f.onsubmit=async ev=>{
+    ev.preventDefault();if(submitting||stamp!==seq||revision!==drawerRevision)return;
+    const values=new FormData(f),s=slots[Number(values.get('slot'))];submitting=true;
+    for(const el of [...f.elements,...form.elements])el.disabled=true;
+    try{
+     const r=await supabaseRpc('reserve_visit',{p:{...p,time:s.time,prices:s.prices,site:s.site,accepted:true,name:values.get('guest'),email:values.get('email')}});
+     if(!r?.manage_token)throw Error();
+     if(revision!==drawerRevision)return;
+     const link=document.createElement('a');link.href=guestManageUrl(r.manage_token);link.textContent=tr('Manage visit','Besuch verwalten');
+     form.hidden=true;msg.textContent=tr('Booked. Save your private link.','Gebucht. Privaten Link speichern.');output.replaceChildren(link);
+    }catch{if(revision===drawerRevision)msg.textContent=tr('Booking not confirmed. Check with the salon before retrying.','Buchung unbestätigt. Bitte vor erneutem Versuch beim Salon nachfragen.');}
+   };
+  }catch{if(stamp===seq&&revision===drawerRevision)msg.textContent=tr('Search unavailable','Suche nicht verfügbar');}
+ };
+}
+async function groupControls(token){
+ const revision=drawerRevision,panel=$('#drawerContent');
+ const current=()=>revision===drawerRevision&&state.guestManageToken===token;
+ let v;try{v=await supabaseRpc('manage_visit',{p_token:token,p:{}});}catch{return;}
+ if(!current()||!v?.parts?.length)return;
+ const de=state.guestLang!=='EN',tr=(a,b)=>de?b:a;
+ for(const el of panel.querySelectorAll('[data-action="guest-self-cancel"],[data-action="guest-load-slots"],#guestManageDate,#guestManageSlots'))el.hidden=true;
+ $('#guestManageDate')?.closest('label')?.setAttribute('hidden','');
+ const block=document.createElement('section');block.id='visitManager';
+ block.innerHTML='<h3>'+tr('Full visit','Gesamter Besuch')+' · '+escLive(money(v.total/100))+'</h3>'+v.parts.map(t=>'<p>'+escLive(new Date(t.starts_at).toLocaleString(de?'de-AT':'en-GB',{timeZone:v.zone})+' · '+t.staff_name+' · '+t.service_name+' · '+t.status)+'</p>').join('')+
+ (v.editable?'<form><label>'+tr('New start','Neuer Beginn')+' · '+escLive(v.zone)+'<input type="datetime-local" required name="start"></label><button class="secondary">'+tr('Move entire visit','Gesamten Besuch verschieben')+'</button></form><button type="button" class="danger" id="cancelVisit">'+tr('Cancel entire visit','Gesamten Besuch stornieren')+'</button>':'')+'<p role="status"></p>';
+ panel.prepend(block);
+ if(!v.editable)return;
+ let busy=false;
+ async function apply(op,start){
+  if(busy||!current()||!confirm(op==='cancel'?tr('Cancel all services?','Alle Leistungen stornieren?'):tr('Move all services?','Alle Leistungen verschieben?')))return;
+  busy=true;
+  try{
+   const result=await supabaseRpc('manage_visit',{p_token:token,p:{op,start,version:v.version}});
+   if(!result?.parts)throw Error();
+   if(current())await openGuestBookingManager();
+  }catch{if(current())block.querySelector('[role=status]').textContent=tr('Change not confirmed. Refresh the link or contact the salon.','Änderung unbestätigt. Link neu laden oder Salon kontaktieren.');}
+ }
+ block.querySelector('form').onsubmit=e=>{e.preventDefault();void apply('move',e.target.elements.start.value);};
+ $('#cancelVisit').onclick=()=>apply('cancel');
+}
+async function delegatedCapacity(roster,epoch){
+ const rows=await ownerRpc('team_time',{p:{op:'capacity'}});
+ if(epoch!==ownerSessionEpoch||!roster.isConnected||!rows?.length)return;
+ const s=document.createElement('section');
+ s.innerHTML='<h3>Site supervision · next 30 days</h3>'+rows.map(r=>'<p>'+escLive(r.label+' · '+r.display_name+' · '+new Date(r.starts_at).toLocaleString()+' · '+r.status)+(r.status==='pending'?'<button class="secondary" data-confirm-slot="'+escLive(r.booking)+'">Confirm appointment</button>':'')+'</p>').join('');
+ roster.append(s);
+ s.onclick=async e=>{
+  const id=e.target.dataset.confirmSlot;if(!id||epoch!==ownerSessionEpoch)return;
+  e.target.disabled=true;
+  try{await ownerRpc('team_time',{p:{op:'confirm',booking:id}});e.target.textContent='Confirmed';}
+  catch{e.target.textContent='Not confirmed · refresh';}
  };
 }

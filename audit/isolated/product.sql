@@ -1,6 +1,6 @@
 begin;
 do $test$
-declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;ticket uuid; room_id uuid; second_ticket uuid;
+declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;ticket uuid; room_id uuid; second_ticket uuid;other_staff uuid;cap uuid;visit_data jsonb;
 begin
  select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and not exists(select from kavelyq_private.resources where business_id=m.business_id) and not exists(select from kavelyq_private.test_ledger l where l.business_id=m.business_id) and (select count(*) from public.business_members mb where mb.user_id=m.user_id and mb.role in ('owner','manager'))=1 and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.material ma where ma.business_id=m.business_id) and exists(select from public.staff_services ss where ss.staff_id=s.id and ss.service_id=d.id) and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) order by m.business_id,s.id,d.id limit 1;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
@@ -216,9 +216,33 @@ begin
  perform public.owner_sandbox('{"op":"start","code":"team","revision":11}');
  assert public.owner_sandbox('{}')->>'state'='pending';
  assert public.business_tools('{"op":"history"}')='[]'::jsonb;
+ insert into public.staff(business_id,display_name,public_slug) values(b,'Second','qa-second') returning id into other_staff;
+ insert into public.staff_services(staff_id,service_id) values(other_staff,sv);
+ insert into public.working_hours(staff_id,weekday,start_time,end_time) values(other_staff,1,'10:00','16:00');
+ perform public.owner_supply(jsonb_build_object('op','seats','id',site,'seats',2));
+ perform public.owner_operations(jsonb_build_object('op','shift','id',site,'staff',other_staff,'start','2037-01-05T10:00','end','2037-01-05T16:00'));
+ perform public.team_time(jsonb_build_object('op','delegate','site',site,'member',worker));
+ assert jsonb_array_length(public.team_time('{"op":"read"}')->'delegates')=1;
+ perform public.team_time(jsonb_build_object('op','revoke','site',site,'member',worker));
+ payload:=jsonb_build_object('salon',business_slug,'day','2037-01-05','parts',jsonb_build_array(jsonb_build_object('service',service_slug,'staff',employee_slug),jsonb_build_object('service',service_slug,'staff','qa-second')));
+ execute 'set local role anon';
+ select a into strict chosen from jsonb_array_elements(public.visit_options(payload)) a where a->>'time'='13:00';
+ assert chosen->>'total'='7000';
+ payload:=payload||jsonb_build_object('site',site,'time','13:00','prices',chosen->'prices','name','Visit guest','email','visit@example.invalid','accepted',true);
+ cap:=(public.reserve_visit(payload)->>'manage_token')::uuid;
+ assert public.manage_visit(gen_random_uuid())='{}'::jsonb;
+ visit_data:=public.manage_visit(cap);
+ assert jsonb_array_length(visit_data->'parts')=2;
+ assert not exists(select from jsonb_array_elements(public.visit_options(payload)) a where a->>'time'='13:00');
+ chosen:=public.manage_visit(cap,jsonb_build_object('op','move','start','2037-01-05T14:00','version',visit_data->'version'));
+ assert chosen->'version'<>visit_data->'version';
+ begin perform public.manage_visit(cap,jsonb_build_object('op','cancel','version',visit_data->'version'));raise exception 'stale group';exception when raise_exception then assert sqlerrm='VISIT_CHANGED';end;
+ assert public.manage_visit(cap,jsonb_build_object('op','cancel','version',chosen->'version'))->>'editable'='false';
+ execute 'reset role';
+ perform public.team_time(jsonb_build_object('op','leave','staff',other_staff,'start','2037-01-05T13:00','end','2037-01-05T16:00'));
+ assert not exists(select from jsonb_array_elements(public.visit_options(payload)) a where a->>'time'='13:00');
  update public.bookings set customer_id=null where id=bk;
  assert not exists(select from kavelyq_private.feedback where booking=bk);
  assert not exists(select from kavelyq_private.withdrawals where booking=bk);
 end $test$;
 rollback;
-
