@@ -8,6 +8,9 @@ from age_recovery import checked,atomic_decrypt_for_drill
 ORDER=['audit/'+n+'.pending.sql' for n in ('definer-paths','owner-atomic-hours','notification-adapter','workspace','erasure','invitations')]+['product/operations.pending.sql','product/intake.pending.sql']
 
 def verify(sql,step):
+    for start,table,name in [(12,'resources','salon'),(13,'campaign','business'),(14,'leave_period','visits')]:
+        assert sql(f"select to_regclass('kavelyq_private.{table}') is not null")==('t' if step>=start else 'f')
+        if step>=start: sql((ROOT/f'ops/infra/{name}_acl.sql').read_text())
     assert sql("select to_regprocedure('kavelyq_private.protect_stock()') is not null")==('t' if step>=11 else 'f')
     if step>=11: sql((ROOT/'ops/infra/stock_acl.sql').read_text())
     if step>=10: sql((ROOT/'ops/infra/simulation_acl.sql').read_text())
@@ -50,9 +53,9 @@ def main():
             for key in identities: checked(['age-keygen','-o',str(key)])
             snapshots={}
             target=restore(dump('postgres'))
-            for step in range(12):
+            for step in range(15):
                 if step:
-                    path=ROOT/(ORDER+['product/commerce.pending.sql','product/simulation.pending.sql','product/stock-integrity.pending.sql'])[step-1]
+                    path=ROOT/(ORDER+['product/commerce.pending.sql','product/simulation.pending.sql','product/stock-integrity.pending.sql','product/salon.pending.sql','product/business.pending.sql','product/visits.pending.sql'])[step-1]
                     if step==8:
                         # Simulate transaction failure AFTER DDL; require clean rollback.
                         raw=path.read_text().rstrip()
@@ -62,7 +65,7 @@ def main():
                         else: raise AssertionError('failure expected')
                         assert execute(target,"select to_regclass('kavelyq_private.pilot_terms') is null")=='t'
                     execute(target,path.read_text())
-                if step not in (0,6,8,9,10,11): continue
+                if step not in (0,6,8,9,10,11,12,13,14): continue
                 key=identities[int(step>=8)]
                 recipient=checked(['age-keygen','-y',str(key)]).decode().strip()
                 enc=folder/f'{step}.age'
@@ -70,7 +73,7 @@ def main():
                 subprocess.run(['age','-r',recipient,'-o',str(enc)],input=raw,check=True,stderr=subprocess.PIPE)
                 snapshots[step]=(enc,key,hashlib.sha256(enc.read_bytes()).digest(),manifest(target))
                 if step>=8: verify(lambda text:execute(target,text),step)
-            for step in [11,10,9,8,6,0]:
+            for step in [14,13,12,11,10,9,8,6,0]:
                 enc,key,pin,before=snapshots[step]
                 out=folder/f'{step}.dump'
                 bad=folder/'truncated'
@@ -88,7 +91,7 @@ def main():
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_terms') is not null")==('t' if step>=8 else 'f')
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_invitations') is not null")==('t' if step>=6 else 'f')
                 print('PASS fresh restore stage',step,'tables',len(before['tables']),flush=True)
-            print('PASS 8 ordered commits + separate commerce, simulation and stock integrity, interrupted DDL, 6 encrypted checkpoints, 2 synthetic recipients, reverse recovery')
+            print('PASS 14 ordered commits, interrupted DDL, 9 encrypted checkpoints, 2 synthetic recipients, reverse recovery')
     finally:
         for name in owned: db(['dropdb','-U','postgres',name])
 if __name__=='__main__': main()

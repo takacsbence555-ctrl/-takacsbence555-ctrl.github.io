@@ -22,6 +22,8 @@ export async function handle(req,env=process.env,request=fetch){
  const token=req.headers.get('authorization')||'';
  if(!/^Bearer [A-Za-z0-9_.-]{10,4096}$/.test(token))return reply(401,{error:'authentication'});
  if(req.body||req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return reply(403,{error:'request'});
+ const topic=req.headers.get('x-nela-topic');
+ if(topic!==null&&!allowed(topic))return reply(400,{error:'topic'});
  const base=env.NELA_SUPABASE_URL;
  if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(base||'')||!env.NELA_PUBLISHABLE_KEY)return reply(503,{error:'configuration'});
  const headers={Authorization:token,apikey:env.NELA_PUBLISHABLE_KEY,'Content-Type':'application/json'};
@@ -31,6 +33,11 @@ export async function handle(req,env=process.env,request=fetch){
   const r=await request(base+'/rest/v1/rpc/owner_priority',{method:'POST',redirect:'error',headers,body:'{}',signal:AbortSignal.timeout(4500)});
   if(!r.ok)return reply(r.status===403||r.status===401?403:503,{error:'unavailable'});
   const {provider,facts}=await r.json();
+  if(topic){
+   const history=await request(base+'/rest/v1/rpc/business_tools',{method:'POST',redirect:'error',headers,body:'{"p":{ "op":"history" }}',signal:AbortSignal.timeout(3000)});
+   if(!history.ok)return reply(403,{error:'access'});
+   return reply(200,await analyse(topic,await history.json(),provider==='local'&&env.NELA_MODEL==='local'?localAnalysis(request):null));
+  }
   if(provider==='fixture'&&env.NELA_MODEL==='fixture'){
    const demo=await adapters.advise({upcoming:3,missingPrices:2},{enabled:true,provider:{generate:cloudFixture(env,request)}});
    return reply(200,{...await adapters.advise(facts),fixture:demo.source==='model'});
@@ -40,3 +47,36 @@ export async function handle(req,env=process.env,request=fetch){
  }catch{return reply(503,{error:'unavailable'});}
 }
 export default async function endpoint(req){return handle(req);}
+
+// No identity, client text or free-form tool calls cross this boundary.
+const actions={
+ capacity:['Inspect open chairs','Compare next week’s shifts'],
+ inventory:['Review reorder thresholds','Prepare a purchase draft'],
+ rebook:['Verify current consent','Prepare a due campaign'],
+ revenue:['Check service mix','Compare completed visit values']
+};
+export const allowed=topic=>Object.hasOwn(actions,topic);
+const safe=n=>Number.isSafeInteger(n)&&n>=0;
+export async function analyse(topic,memory,generate){
+ if(!allowed(topic))throw Error('topic');
+ const values=memory.filter(x=>x.topic===topic).slice(0,2).map(x=>x.facts[topic]);
+ if(!safe(values[0])||!values.every(safe))throw Error('missing');
+ const [value,previous]=values,delta=previous===undefined?null:value-previous;
+ const answer={topic,value,delta,requiresApproval:true,source:'rules',suggestion:actions[topic][0]};
+ if(!generate)return answer;
+ try{
+  const result=await generate({topic,value,delta,options:actions[topic]});
+  if(![0,1].includes(result.choice)||typeof result.analysis!=='string'||result.analysis.length>360||
+     !/^[\p{L} ,.'’!?-]{10,360}$/u.test(result.analysis)||Object.keys(result).length!==2)throw Error('invalid');
+  return {...answer,source:'model',analysis:result.analysis,suggestion:actions[topic][result.choice]};
+ }catch{return answer;}
+}
+export const localAnalysis=request=>async input=>{
+ const r=await request('http://127.0.0.1:11434/api/generate',{method:'POST',redirect:'error',signal:AbortSignal.timeout(5500),
+ headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'qwen2.5:1.5b',stream:false,format:'json',options:{temperature:0,num_predict:150},
+ prompt:'Give a cautious English analysis of one salon indicator. Delta is since the last inquiry, not a calendar period. Do not infer causes, disclose names, use numbers in prose or claim actions. Return JSON with keys analysis (one sentence of letters and punctuation only) and choice (option index 0 or 1). '+JSON.stringify(input)})});
+ if(!r.ok)throw Error('offline');
+ const data=await r.json();
+ if(!data.done||typeof data.response!=='string'||data.response.length>650)throw Error('invalid');
+ return JSON.parse(data.response);
+};

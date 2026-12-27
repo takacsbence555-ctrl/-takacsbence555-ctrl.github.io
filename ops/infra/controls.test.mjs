@@ -75,3 +75,42 @@ test('privileged scheduler rejects same project as owner UI',async()=>{
  await a.rejects(dispatch({...env,URL:APP_ORIGIN},net));
  a.deepEqual(calls,[]);
 });
+import {recurring} from './scheduler.mjs';
+test('three independent lanes gate, deduplicate and report sanitized results',async()=>{
+ for(const lane of ['offers','campaigns','retention']){
+  const key=lane.toUpperCase(),id=crypto.randomUUID(),cfg={...env,['NELA_'+key]:'approved',[key+'_PULSE']:id};
+  await recurring(lane,env,closed);
+  for(const result of [true,false,null]){
+   const seen=[];
+   const net=async(url,opt)=>{
+    seen.push(url);
+    if(url.includes('hc-ping')){a.equal(opt.body,'');a.equal(opt.headers,undefined);return new Response('OK')}
+    a.equal(opt.body,'{}');return Response.json(result);
+   };
+   const run=recurring(lane,cfg,net);
+   if(result===null)await a.rejects(run);else await run;
+   a.deepEqual(seen,[env.SUPABASE_URL+'/rest/v1/rpc/nela_'+lane,...(result===false?[]:['https://hc-ping.com/'+id+(result?'':'/fail')])]);
+  }
+ }
+ await a.rejects(recurring('unknown',env,closed));
+});
+import {guarded} from './fixture.mjs';
+import {handle} from '../../server/owner-priority.mjs';
+test('fixture enforces shared quota and reconstructs body without personal fields',async()=>{
+ const cfg={NELA_SUPABASE_URL:env.SUPABASE_URL,NELA_PUBLISHABLE_KEY:'test',CF_ACCOUNT:'a'.repeat(32),CF_AI_TOKEN:'dummy',NELA_MODEL:'fixture',CF_FREE_FIXTURE:'yes'};
+ const req=new Request(APP_ORIGIN,{method:'POST',headers:{Authorization:'Bearer fake-identity-123'}});
+ for(const slot of [true,false,'true',null]){
+  const calls=[];
+  const net=async(url,opt)=>{
+   if(url.endsWith('/user'))return Response.json({id:'synthetic'});
+   if(url.endsWith('owner_priority'))return Response.json({provider:'fixture',facts:{upcoming:987,email:'sensitive',missingPrices:1}});
+   if(url.endsWith('fixture_slot'))return Response.json(slot);
+   calls.push([url,opt]);return Response.json({output:[{type:'message',content:[{type:'output_text',text:'{"priority":"verify_prices"}'}]}]});
+  };
+  const proxy=guarded(cfg,req,net);
+  const r=await handle(req,cfg,proxy);
+  a.equal(r.status,200);a.equal((await r.json()).source,'rules');
+  a.equal(calls.length,Number(slot===true));a.doesNotMatch(JSON.stringify(calls),/987|sensitive|fake-identity/);
+  await a.rejects(proxy('https://api.cloudflare.com/client/v4/accounts/'+cfg.CF_ACCOUNT+'/ai/v1/responses',{body:'sensitive'}));
+ }
+});

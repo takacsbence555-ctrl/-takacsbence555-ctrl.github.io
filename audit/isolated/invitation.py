@@ -55,3 +55,25 @@ with ThreadPoolExecutor(max_workers=6) as pool:
 assert results.count('fixture')==3 and results.count('rules')==9,results
 sql(f"delete from kavelyq_private.model_policy where business_id='{tenant}'")
 print('PASS 12 independent connections competing for 3 daily model slots')
+# Identical scheduled campaign approvals must have exactly one winner.
+campaign=sql(f"""insert into kavelyq_private.campaign(business_id,segment,title,cost,due)
+values('{tenant}','all','Approval concurrency test',100,now()) returning id;""").splitlines()[0]
+def approve(_):
+    return sql(f"""begin;
+    set local role authenticated;
+    select set_config('request.jwt.claims',jsonb_build_object('sub','{user}','role','authenticated')::text,true);
+    do $test$
+    begin
+      perform public.business_tools(jsonb_build_object('op','approve','id','{campaign}'));
+      perform set_config('test.outcome','won',true);
+    exception when raise_exception then
+      if sqlerrm<>'CAMPAIGN_STATE' then raise;end if;
+      perform set_config('test.outcome','rejected',true);
+    end $test$;
+    select current_setting('test.outcome');
+    commit;""").splitlines()[-2]
+with ThreadPoolExecutor(max_workers=6) as pool:
+    results=list(pool.map(approve,range(12)))
+assert results.count('won')==1 and results.count('rejected')==11,results
+sql(f"delete from kavelyq_private.campaign where id='{campaign}' and business_id='{tenant}'")
+print('PASS campaign approval race with 12 clients and one transition')

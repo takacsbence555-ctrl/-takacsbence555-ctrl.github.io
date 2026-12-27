@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
+cmp product/extensions.sha256 ops/infra/commerce.sha256
+diff -u <(find audit product -name "*.pending.sql" | LC_ALL=C sort) <(awk "{print \$2}" ops/infra/{migrations,commerce}.sha256 | LC_ALL=C sort)
 sha256sum -c ops/infra/{migrations,commerce}.sha256
 python3 -B ops/infra/check_ci.py
+python3 -B ops/infra/mail_test.py
 (cd ops/infra && python3 -B -m unittest test_vault test_archive)
 node ops/infra/evidence.test.cjs
 node --test ops/infra/controls.test.mjs audit/{priority,notifications,notification-runtime,product-runtime}.test.cjs

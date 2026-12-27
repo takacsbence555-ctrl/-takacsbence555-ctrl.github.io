@@ -75,3 +75,18 @@ export async function webhook(request,env,net=fetch){
  if(!valid(env)||env.NOTIFICATIONS_WEBHOOK_ENABLED!=='true')return new Response(null,{status:503});
  return runtime(env,bounded(net,AbortSignal.timeout(15000))).webhook(request);
 }
+export async function recurring(task,env,net=fetch){
+ if(!['offers','campaigns','retention'].includes(task))stop();
+ const key=task.toUpperCase();
+ if(env['NELA_'+key]!=='approved')return off();
+ const id=env[key+'_PULSE'];
+ if(!valid(env)||!pulseId(id))stop();
+ const alert=bounded(net,AbortSignal.timeout(24000));
+ try{
+  const result=await rpc(env,bounded(net,AbortSignal.timeout(18000)),'nela_'+task);
+  if(result===false)return off();
+  if(result!==true)stop();
+  await pulse(alert,id,false);
+  return off();
+ }catch{await pulse(alert,id,true).catch(()=>{});stop()}
+}
