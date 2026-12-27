@@ -5,10 +5,11 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'audit/isolated'))
 from recovery import db,query,manifest
 from age_recovery import checked,atomic_decrypt_for_drill
+from drive_drill import replay
 ORDER=['audit/'+n+'.pending.sql' for n in ('definer-paths','owner-atomic-hours','notification-adapter','workspace','erasure','invitations')]+['product/operations.pending.sql','product/intake.pending.sql']
 
 def verify(sql,step):
-    for start,table,name in [(12,'resources','salon'),(13,'campaign','business'),(14,'leave_period','visits')]:
+    for start,table,name in [(12,'resources','salon'),(13,'campaign','business'),(14,'leave_period','visits'),(15,'reward_event','administration')]:
         assert sql(f"select to_regclass('kavelyq_private.{table}') is not null")==('t' if step>=start else 'f')
         if step>=start: sql((ROOT/f'ops/infra/{name}_acl.sql').read_text())
     assert sql("select to_regprocedure('kavelyq_private.protect_stock()') is not null")==('t' if step>=11 else 'f')
@@ -53,9 +54,9 @@ def main():
             for key in identities: checked(['age-keygen','-o',str(key)])
             snapshots={}
             target=restore(dump('postgres'))
-            for step in range(15):
+            for step in range(16):
                 if step:
-                    path=ROOT/(ORDER+['product/commerce.pending.sql','product/simulation.pending.sql','product/stock-integrity.pending.sql','product/salon.pending.sql','product/business.pending.sql','product/visits.pending.sql'])[step-1]
+                    path=ROOT/(ORDER+['product/commerce.pending.sql','product/simulation.pending.sql','product/stock-integrity.pending.sql','product/salon.pending.sql','product/business.pending.sql','product/visits.pending.sql','product/administration.pending.sql'])[step-1]
                     if step==8:
                         # Simulate transaction failure AFTER DDL; require clean rollback.
                         raw=path.read_text().rstrip()
@@ -64,20 +65,33 @@ def main():
                         except subprocess.CalledProcessError as e: assert b'division by zero' in e.stderr
                         else: raise AssertionError('failure expected')
                         assert execute(target,"select to_regclass('kavelyq_private.pilot_terms') is null")=='t'
+                    if step==14:
+                        execute(target,'create table kavelyq_private.site_delegate(incompatible boolean)')
+                        try: execute(target,path.read_text())
+                        except subprocess.CalledProcessError as e: assert b'already exists' in e.stderr and b'site_delegate' in e.stderr
+                        else: raise AssertionError('drift not detected')
+                        assert execute(target,"select to_regclass('kavelyq_private.leave_period') is null")=='t'
+                        execute(target,'drop table kavelyq_private.site_delegate')
+                        print('PASS incompatible pre-existing table rejected and migration 14 rolled back')
                     execute(target,path.read_text())
-                if step not in (0,6,8,9,10,11,12,13,14): continue
+
                 key=identities[int(step>=8)]
                 recipient=checked(['age-keygen','-y',str(key)]).decode().strip()
                 enc=folder/f'{step}.age'
                 raw=dump(target)
                 subprocess.run(['age','-r',recipient,'-o',str(enc)],input=raw,check=True,stderr=subprocess.PIPE)
+                enc=replay(enc)
                 snapshots[step]=(enc,key,hashlib.sha256(enc.read_bytes()).digest(),manifest(target))
                 if step>=8: verify(lambda text:execute(target,text),step)
-            for step in [14,13,12,11,10,9,8,6,0]:
+            for step in reversed(range(16)):
                 enc,key,pin,before=snapshots[step]
                 out=folder/f'{step}.dump'
                 bad=folder/'truncated'
                 bad.write_bytes(enc.read_bytes()[:-10])
+                assert not atomic_decrypt_for_drill(key,bad,out) and not out.exists()
+                altered=bytearray(enc.read_bytes())
+                altered[len(altered)//2]^=1
+                bad.write_bytes(altered)
                 assert not atomic_decrypt_for_drill(key,bad,out) and not out.exists()
                 other=identities[1-identities.index(key)]
                 assert not atomic_decrypt_for_drill(other,enc,out) and not out.exists()
@@ -91,7 +105,7 @@ def main():
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_terms') is not null")==('t' if step>=8 else 'f')
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_invitations') is not null")==('t' if step>=6 else 'f')
                 print('PASS fresh restore stage',step,'tables',len(before['tables']),flush=True)
-            print('PASS 14 ordered commits, interrupted DDL, 9 encrypted checkpoints, 2 synthetic recipients, reverse recovery')
+            print('PASS 15 ordered commits, interrupted DDL, 16 Drive-mock encrypted checkpoints, 2 synthetic recipients, reverse recovery')
     finally:
         for name in owned: db(['dropdb','-U','postgres',name])
 if __name__=='__main__': main()

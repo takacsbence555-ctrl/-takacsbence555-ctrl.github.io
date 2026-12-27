@@ -25,7 +25,7 @@ try:
     assert len(rows)==2
     a,u=rows[0].split('|')
     b,v=rows[1].split('|')
-    sql(f"""insert into kavelyq_private.infra_optin values('{a}',true,true,true,true,now()+interval '1 hour');
+    sql(f"""insert into kavelyq_private.infra_optin values('{a}',true,true,true,true,true,now()+interval '1 hour');
     insert into kavelyq_private.model_policy(business_id,provider,allowance,usage_day,used) values('{a}','fixture',2,(now() at time zone 'UTC')::date,1)
     on conflict(business_id) do update set provider='fixture',allowance=2,used=1,usage_day=excluded.usage_day;""")
     for tenant,owner in [(a,u),(b,v)]:
@@ -36,7 +36,22 @@ try:
               ('{tenant}','all','future-test',0,'approved',now()+interval '1 day','{owner}');
         insert into kavelyq_private.operator_history(business_id,actor,topic,facts,created)
         values('{tenant}','{owner}','rebook','{{}}',now()-interval '32 days');""")
-    for task in ('offers','retention','campaigns'):
+        sql(f"""insert into kavelyq_private.benefit(business_id,customer,kind,expires,issued,balance)
+            select '{tenant}',id,'membership',current_date+1,3,3 from public.customers
+            where business_id='{tenant}' and display_name='Synthetic lane 1'""")
+    assert sql("begin;select public.nela_renewals();rollback;")=='t'
+    assert sql("select count(*) from kavelyq_private.renewal_review")=='0'
+    assert sql("select count(*) from kavelyq_private.infra_budget where scope='renewals'")=='0'
+    sql("alter table kavelyq_private.renewal_review add constraint simulated_failure check(false)")
+    for attempt in range(1,6):
+        assert sql("select public.nela_renewals() is null")=='t'
+        assert sql(f"select failures={attempt} and retry_at>now() and error_code='23514' from kavelyq_private.lane_state where task='renewals'")=='t'
+        if attempt<5: assert sql('select public.nela_renewals()')=='f'
+        sql("update kavelyq_private.lane_state set retry_at=now() where task='renewals'")
+    sql("alter table kavelyq_private.renewal_review drop constraint simulated_failure")
+    assert sql('select public.nela_renewals() is null')=='t'
+    sql("update kavelyq_private.lane_state set failures=0,retry_at=null where task='renewals'")
+    for task in ('offers','retention','campaigns','renewals'):
         rpc='public.nela_'+task+'()'
         assert sql(f"select has_function_privilege('service_role','{rpc}','execute') and not has_function_privilege('anon','{rpc}','execute') and not has_function_privilege('authenticated','{rpc}','execute')")=='t'
         assert sql('set role service_role;select '+rpc)=='t'
@@ -48,13 +63,18 @@ try:
       where c.title='lane-test' and (y.business_id<>c.business_id or not y.marketing_consent)""")=='0'
     assert sql(f"select count(*) from kavelyq_private.operator_history where created<now()-interval '30 days' and business_id='{a}'")=='0'
     assert int(sql(f"select count(*) from kavelyq_private.operator_history where created<now()-interval '30 days' and business_id='{b}'"))>=1
+    assert sql(f"select count(*) from kavelyq_private.renewal_review r join kavelyq_private.benefit t on t.id=r.benefit where t.business_id='{a}' and t.balance=3")=='1'
+    assert sql("select count(*) from kavelyq_private.renewal_review")=='1'
+    assert sql("select not has_function_privilege('authenticated','public.nela_ops_status()','execute') and not has_function_privilege('anon','public.nela_ops_status()','execute')")=='t'
+    assert sql("set role service_role;select jsonb_array_length(public.nela_ops_status()->'lanes')")=='4'
+    print('PASS aborted job rollback, five retries including initial failure, dead-letter gate, manual recovery, membership review only')
     def auth(user):
         return f"""set request.jwt.claims='{{"sub":"{user}","role":"authenticated"}}';set role authenticated;select public.nela_fixture_slot()"""
     assert sql(auth(v))=='f'
     assert sql(auth(u))=='t'
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        results=list(pool.map(lambda _:sql("select kavelyq_private.infra_take('race',1,86400)"),range(32)))
-    assert results.count('t')==1 and results.count('f')==31
-    print('PASS 32 claims / one winner, two tenants, 200 synthetic contacts, 50 consented, isolated retention and AI budget')
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        results=list(pool.map(lambda _:sql("select kavelyq_private.infra_take('race',1,86400)"),range(128)))
+    assert results.count('t')==1 and results.count('f')==127
+    print('PASS 128 claims / one winner, two tenants, 200 synthetic contacts, 50 consented, isolated retention and AI budget')
 finally:
     db(['dropdb','-U','postgres',name])

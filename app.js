@@ -120,7 +120,8 @@ async function openDesk(){
  const record=id=>hidden('id',id);
  const download=(name,data,title)=>'<a download="'+name+'" href="data:text/plain;charset=utf-8,'+encodeURIComponent(data)+'">'+title+'</a>';
  const site=(a,label='Main salon')=>pick('site','Location',a.sites,label);
- let busy=false,filter={},message='';
+ let busy=false,filter={},message='',lastQuestion='';
+ const localChat=['localhost','127.0.0.1'].includes(location.hostname)&&new URLSearchParams(location.search).get('localChat')==='1';
  function render(a,d){
   const employee=pick('staff','Team member',a.staff),client=pick('customer','Customer',a.clients);
   const service=pick('service','Service',a.services),units=num('units','Units',1000000,0.001,0.001);
@@ -192,14 +193,14 @@ async function openDesk(){
   if(view==='sales'&&ownerDashboardData.business.currency&&ownerDashboardData.business.currency!=='EUR'){
    html='<p role="status">Test checkout is available for EUR salons only. Your existing business currency is unchanged.</p>';
   }else if(view==='sales'){
-   const csv=['document;date;type;gross_cents;tax_cents;net_cents;bps;currency',...d.ledger.map(r=>[r.document.number,r.created,r.kind,r.cents,r.tax_cents,r.document.net,r.tax_bps,'EUR'].join(';'))].join('\r\n');
+   const csv=['document;original;date;type;gross_cents;tax_cents;net_cents;bps;currency',...d.ledger.map(r=>[r.document.number,r.document.originalNumber||'',r.created,r.kind,r.cents,r.tax_cents,r.document.net,r.tax_bps,'EUR'].join(';'))].join('\r\n');
    html='<p>TEST ONLY · EUR · No payment, tax invoice or fiscal receipt. Latest 200 sandbox events.</p>'+
     download('sandbox.csv',csv,'Save accounting sample')+form('sale',ref+pick('kind','Operation',['deposit','balance','no_show'])+num('units','Amount in cents',100000000,1)+num('bps','Tax basis points · 100 = 1%',10000),'Simulate transaction')+
     d.ledger.map(r=>'<p>'+escape(r.document.number)+' · '+r.kind+' · EUR '+(r.cents/100).toFixed(2)+' · '+download('simulation.json',JSON.stringify(r.document,null,2),'Save draft')+'</p>'+
      (r.cents>0?form('sale',record(r.id)+hidden('booking',r.booking)+hidden('kind','refund')+num('units','Refund cents',r.cents,1),'Simulate refund'):'')).join('');
   }
   if(view==='advisor'){
-   html='<p>Ask about revenue, rebooking, capacity or inventory. Only the topic and aggregate figures are saved. Questions stay in this browser.</p>'+
+   html='<p>Ask about revenue, rebooking, capacity or inventory. Only the topic and aggregate figures are saved. '+(localChat?'Local chat enabled. Do not enter personal data.':'Questions stay in this browser.')+'</p>'+
     form('analyse',input('question','Business question','text','maxlength="240"'),'Analyse')+
     d.memory.map((r,j)=>{
      const prior=d.memory.slice(j+1).find(x=>x.topic===r.topic),n=r.facts[r.topic],format=x=>r.topic==='revenue'?fmt(x):String(x);
@@ -207,6 +208,42 @@ async function openDesk(){
      return '<p>'+escape(r.created)+' · '+escape(format(n))+' · '+prompts[r.topic]+(prior?' Previous '+escape(format(prior.facts[r.topic])):'')+'</p>';
     }).join('')+(d.memory[0]?.topic==='rebook'&&d.memory[0].facts.rebook>0?
      form('campaign',hidden('segment','due')+hidden('title','Operator rebooking review')+num('cost','Planned campaign cents')+input('due','Simulation time','datetime-local'),'Prepare draft for approval in Grow'):'')+form('forget','','Clear analysis history');
+  }
+  const o=d.operations;
+  if(o){
+   if(view==='lots'){
+    html+='<h3>Count records and supplier credits</h3>'+o.counts.map(t=>'<p>'+label(a.stock,t.item)+' · '+t.expected+' → '+t.counted+' · '+escape(t.closed)+'</p>').join('')+
+    o.credits.map(t=>'<p>'+escape(t.id)+' · Expected '+escape(fmt(t.expected))+'</p>'+(t.received===null?
+     form('credit',record(t.id)+input('reference','Supplier credit reference','text','maxlength="80"')+num('cents','Actual credit in cents'),'Reconcile'):
+     '<p>'+escape(t.reference)+' · Difference '+escape(fmt(t.received-t.expected))+'</p>')).join('');
+   }
+   if(view==='benefits'){
+    html+='<h3>Transfers and manual renewals</h3><p>No charge. Renewal issues a new allotment immediately.</p>'+
+    d.benefits.filter(t=>t.kind==='gift').map(t=>form('transfer_gift',record(t.id)+hidden('version',t.version)+'<p>From '+label(a.clients,t.customer)+' · '+escape(fmt(t.balance))+'</p>'+pick('customer','Recipient',a.clients.filter(c=>c.id!==t.customer))+num('units','Cents to transfer',t.balance,1),'Transfer credit')).join('')+
+    o.memberships.map(t=>form('renew',record(t.id)+hidden('version',t.version)+'<p>'+label(a.clients,t.customer)+' · '+t.issued+' visits · '+escape(t.expires)+'</p>'+input('expires','New expiry','date'),'Renew membership')).join('');
+   }
+   if(view==='team'){
+    html+='<h3>Share estimated commission</h3>'+form('split',input('id','Completed appointment UUID')+pick('staff','Second team member',a.staff)+num('bps','Share of commission in basis points',9999,1),'Set split')+
+    o.splits.map(x=>{const share=Math.round(x.pool*x.bps/10000);return '<p>'+escape(x.id)+' · '+label(a.staff,x.staff_id)+' '+escape(fmt(x.pool-share))+' · '+label(a.staff,x.assistant)+' '+escape(fmt(share))+'</p>';}).join('');
+   }
+   if(view==='marketing'){
+    html+='<h3>Campaign templates</h3>'+form('template',input('title','Title (same title updates template)','text','maxlength="80"')+pick('segment','Segment',['all','due','regular','new'])+'<label>Message<textarea name="message" maxlength="1000" required></textarea></label>','Save template')+
+    o.templates.map(t=>form('schedule',record(t.id)+'<h4>'+escape(t.title)+' · '+t.segment+'</h4><p>'+escape(t.message)+'</p>'+num('cost','Planned cost in cents')+input('due','Local time','datetime-local'),'Create campaign draft')).join('');
+   }
+   if(view==='directory'){
+    if(d.listing)html+=form('profile','<p>Publish coordinates only with permission.</p><label>Public description<textarea name="bio" maxlength="500" required>'+escape(d.listing.bio||'')+'</textarea></label>'+num('latitude','Latitude',90,-90,0.00001)+num('longitude','Longitude',180,-180,0.00001),'Save profile');
+    html+=o.replies.map(t=>form('reply',record(t.id)+'<p>'+(t.flagged?'Reported · ':'')+escape(d.ratings.find(x=>x.id===t.id)?.text||'')+'</p><label>Reply for moderation<textarea name="reply" maxlength="500">'+escape(t.reply||'')+'</textarea></label>','Submit for moderation')).join('');
+   }
+   if(view==='advisor'||state.module==='impact'){
+    const f=o.forecast,history=f.history.map(Number),recent=history.slice(0,4).reduce((a,b)=>a+b,0),previous=history.slice(4).reduce((a,b)=>a+b,0);
+    html+='<h3>Planning estimates</h3><p>Completed last 28 days '+escape(fmt(recent))+' · Previous '+escape(fmt(previous))+' · Weighted next four weeks '+escape(fmt(Math.round((2*recent+previous)/3)))+'</p><p>Next 30 days · booked '+escape(fmt(f.next30))+' · '+Math.round(f.reserved_minutes/60)+' reserved hours and '+Math.round(f.scheduled_minutes/60)+' assigned shift hours. Not a profit forecast.</p>'+
+    '<h3>Rebooking decision</h3><p>Execution creates a campaign draft only. A second approval is required in Grow. Reversal is available until processing.</p>'+
+    form('propose',num('cost','Budget in cents'),'Prepare decision')+
+    o.proposals.map(r=>{
+     const action={draft:'authorize',approved:'execute',executed:'reverse'}[r.status];
+     return '<p>'+escape(r.created)+' · '+r.status+' · Budget '+escape(fmt(r.cost))+' · Previous 30 days '+escape(fmt(r.baseline))+(r.observed==null?'':' · Subsequent completed value (up to 30 days) '+escape(fmt(r.observed)))+'</p>'+(action?form(action,record(r.id),{authorize:'Approve',execute:'Create draft',reverse:'Reverse draft'}[action]):'');
+    }).join('');
+   }
   }
   box.innerHTML=html;
   box.dirty=false;box.oninput=()=>{box.dirty=true;};
@@ -217,11 +254,14 @@ async function openDesk(){
    if(p.op==='filter'){filter={site:p.site||null,day:p.day};return run();}
    if(p.op==='offer')p.resources=data.getAll('resources');
    if(p.op==='bundle')p.services=[p.service,p.second,p.third].filter(Boolean);
-   if(p.op==='dispose')p.op=p.reason;
+   if(p.op==='dispose')p.op=p.reason==='return'&&o?'supplier_return':p.reason;
+   if(p.op==='count'&&o)p.op='close_count';
    if(p.op==='sale')p.revision=Math.max(0,...d.ledger.filter(r=>r.booking===p.booking).map(r=>r.revision));
    if(p.op==='analyse'){
     const q=p.question.toLowerCase();
     p.topic=/stock|inventory|material|bestand|készlet/.test(q)?'inventory':/rebook|return|due|vissza|wieder/.test(q)?'rebook':/capacity|visit|appointment|termin|kapacit/.test(q)?'capacity':/revenue|sales|umsatz|bevétel/.test(q)?'revenue':null;
+    if(!p.topic&&/why|compare|before|and |what about|previous|trend|change|warum|vorher|miért|előző|változ/.test(q))p.topic=d.memory[0]?.topic;
+    if(localChat){lastQuestion=p.question;if(!p.topic)p.topic=d.memory[0]?.topic||'revenue';}
     delete p.question;
     if(!p.topic){status.textContent='Choose revenue, capacity, inventory or rebooking.';return;}
    }
@@ -233,7 +273,7 @@ async function openDesk(){
   if(!current())return;
   busy=true;status.textContent='Checking…';box.setAttribute('aria-busy','true');
   try{
-   if(p)await ownerRpc(['leave','remove_leave','delegate','revoke'].includes(p.op)?'team_time':['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
+   if(p)await ownerRpc(['close_count','supplier_return','credit','transfer_gift','renew','split','template','schedule','profile','reply','propose','authorize','execute','reverse'].includes(p.op)?'commercial_ops':['leave','remove_leave','delegate','revoke'].includes(p.op)?'team_time':['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
    if(!current())return;
    const a=await ownerRpc('salon_desk',{p:filter});
    if(!current())return;
@@ -241,6 +281,9 @@ async function openDesk(){
    if(!current()||a?.business!==business||d?.business!==business)throw Error();
    if(view==='team'){try{d.team=await ownerRpc('team_time',{p:{op:'read'}});}catch{}}
    if(!current())return;
+   const ops=await ownerRpc('commercial_ops',{p:{}});
+   if(!current()||ops.business!==business)throw Error();
+   if(ops.forecast)d.operations=ops;
    render(a,d);status.textContent=p?'Recorded. No external actions.':'';
    if(view==='marketing'){
     clearTimeout(box.processTimer);
@@ -255,7 +298,7 @@ async function openDesk(){
    }
    if(p?.op==='analyse'){
     try{
-     const r=await fetch('/api/owner-priority',{method:'POST',headers:{Authorization:'Bearer '+ownerAccessToken,'X-Nela-Topic':p.topic},credentials:'omit',redirect:'error',signal:AbortSignal.timeout(14000)});
+     const r=await fetch('/api/owner-priority',{method:'POST',headers:{Authorization:'Bearer '+ownerAccessToken,'X-Nela-Topic':p.topic,...(localChat?{'Content-Type':'application/json'}:{})},...(localChat?{body:JSON.stringify({question:lastQuestion})}:{}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(14000)});
      if(!r.ok)throw Error();
      const result=await r.json();
      if(!current()||result.topic!==p.topic||result.value!==d.memory[0]?.facts[p.topic]||result.requiresApproval!==true)throw Error();
@@ -2929,15 +2972,38 @@ async function showWaitOffer(token){
 if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalToken&&!state.guestManageToken){
  openDrawer('<h2>Find a salon</h2><form id="salonSearch"><label>City<input name="city" maxlength="64"></label><label>Salon or category<input name="term" maxlength="64"></label><label>Minimum rating<select name="stars"><option value="0">Any</option><option value="3">3+</option><option value="4">4+</option><option value="5">5</option></select></label><button class="secondary">Search</button></form><section role="status" id="results"></section>');
  const search=$('#salonSearch'),results=$('#results');
- search.onsubmit=async e=>{
-  e.preventDefault();search.querySelector('button').disabled=true;
+ let pageIndex=0,query={},loading=false;
+ search.onsubmit=e=>{e.preventDefault();query=Object.fromEntries(new FormData(search));void renderPage(0);};
+ async function renderPage(page){
+  if(loading)return;loading=true;search.querySelector('button').disabled=true;
   try{
-   const rows=await supabaseRpc('salon_directory',{p_city:search.elements.city.value});
-   const term=search.elements.term.value.trim().toLowerCase(),stars=Number(search.elements.stars.value);
-   const rating=s=>s.reviews.length?s.reviews.reduce((n,r)=>n+Number(r.stars),0)/s.reviews.length:0;
-   results.innerHTML=rows.filter(s=>(s.name+' '+(s.business_type||'')).toLowerCase().includes(term)&&rating(s)>=stars).sort((a,b)=>rating(b)-rating(a)).map(s=>'<article><h3>'+escLive(s.name)+'</h3><p>'+escLive(s.city)+' · '+escLive(s.business_type||'')+' · '+(s.reviews.length?rating(s).toFixed(1)+'/5 from '+s.reviews.length+' displayed reviews':'No reviews')+'</p>'+s.reviews.map(r=>'<p>'+escLive(r.stars)+'/5 · '+escLive(r.note)+'</p>').join('')+'<a href="?view=booking&amp;salon='+encodeURIComponent(s.public_slug)+'">Book at '+escLive(s.name)+'</a></article>').join('')||'No listed salons.';
-  }catch{results.textContent='Search unavailable.';}finally{search.querySelector('button').disabled=false;}
- };
+   const records=await supabaseRpc('find_salons',{p:{...query,page}}),rows=records.slice(0,10);
+   pageIndex=page;
+   const safe=escLive;
+   const rating=s=>s.reviews.length?(s.reviews.reduce((n,r)=>n+Number(r.stars),0)/s.reviews.length).toFixed(1):'–';
+   results.innerHTML=(rows.map((s,i)=>{
+    const coords=Number.isFinite(s.latitude)&&Number.isFinite(s.longitude);
+    const geo=coords?'<a rel="noopener noreferrer" target="_blank" href="https://www.openstreetmap.org/?mlat='+s.latitude+'&amp;mlon='+s.longitude+'#map=17/'+s.latitude+'/'+s.longitude+'">Map · '+safe(s.name)+'</a>':'';
+    return '<article><h3>'+safe(s.name)+'</h3><p>'+safe(s.city)+' · '+safe(s.business_type||'')+' · '+rating(s)+'/5</p><p>'+safe(s.bio||'')+'</p>'+geo+
+    (s.services?.length?'<form data-profile="'+i+'"><label>Service<select name="service">'+s.services.map(v=>'<option value="'+safe(v.slug)+'">'+safe(v.name)+' · '+v.minutes+' min · '+safe(s.currency)+' '+(v.cents/100).toFixed(2)+'</option>').join('')+'</select></label><label>Day<input type="date" name="day" required></label><button class="secondary">Find times</button><output></output></form>':'')+
+    s.reviews.map(r=>'<p>'+safe(r.stars)+'/5 · '+safe(r.note)+'</p>'+(r.reply?'<p>Salon · '+safe(r.reply)+'</p>':'')+(r.id?'<button class="secondary" data-report="'+safe(r.id)+'">Report review</button>':'')).join('')+
+    '<p><a href="?view=booking&amp;salon='+encodeURIComponent(s.public_slug)+'">Book at '+safe(s.name)+'</a></p></article>';
+   }).join('')||'No listed salons.')+(pageIndex?'<button data-page="-1">Previous page</button>':'')+(records.length>10?'<button data-page="1">Next page</button>':'');
+   results.onsubmit=async e=>{
+    e.preventDefault();const f=e.target,s=rows[f.dataset.profile],button=f.querySelector('button'),out=f.querySelector('output');button.disabled=true;
+    try{
+     const slots=await supabaseRpc('find_openings',{p_slug:s.public_slug,p_day:f.elements.day.value,p_service:f.elements.service.value});
+     out.textContent=slots.length?s.timezone+' · '+slots.map(t=>t.slot+' '+t.professional+' '+(t.site||'')+' '+s.currency+' '+(t.cents/100).toFixed(2)).join(' · '):'No openings';
+    }catch{out.textContent='Unavailable';}finally{button.disabled=false;}
+   };
+   results.onclick=async e=>{
+    const button=e.target;if(button.dataset.page)return renderPage(pageIndex+Number(button.dataset.page));
+    if(!button.dataset.report)return;button.disabled=true;
+    try{await supabaseRpc('report_review',{p_id:button.dataset.report});button.textContent='Reported';}catch{button.disabled=false;}
+   };
+  }catch{results.textContent='Search unavailable.';}finally{loading=false;search.querySelector('button').disabled=false;}
+ }
+
 }
 
 // Visit builder uses a single guest capability per group. No identity lookup by email.

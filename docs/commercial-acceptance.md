@@ -1,4 +1,4 @@
-# NELAVUDARI commercial acceptance, 26 December 2026
+# NELAVUDARI commercial acceptance, 27 December 2026
 
 This register supersedes earlier product scope notes for the release branch only. Evidence targets describe checks to run against a pinned candidate, never proof of live acceptance. T, F and B are comparison lenses, not claims about plans, geographical availability or parity. N denotes a NELAVUDARI requirement.
 
@@ -41,14 +41,23 @@ This register supersedes earlier product scope notes for the release branch only
 | N | Require approval before business actions | decision log and simulation-only campaign approval | audited automatic execution |
 | N | Deny cross-salon data access and prove recovery | isolated owner, migrations.py and recovery.py | full infra rehearsal on identical candidate |
 
+| F | Stocktake and vendor credits | commercial_ops versioned count and return references | cross-site balance sheet and barcode scanning |
+| B | Prepare segmented outreach | stored templates and campaigns | A/B allocation and delivery |
+| F | Delegate benefits | logged gift transfers and manual renewals | authenticated beneficiary portal |
+| T | Discover salons | find_salons pages, coordinates, reviews and find_openings | radius, embedded map and cross-salon availability |
+| N | Assess business proposals | numeric history, forecasts and reversible draft | long-term attribution, live model acceptance |
+| N | Adjust test invoices | linked credit documents and commission shares | payment reconciliation and fiscal validation |
+
 ## Release contract
 
-Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql and product/visits.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Its eleven-step result does not cover these extensions. The topic adapter ships inside server/owner-priority.mjs so the infrastructure split allowlist stays unchanged. Keep test-register.cjs out of the public bundle.
+Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql and product/visits.pending.sql followed by product/administration.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Infrastructure 9188d15 covers fourteen steps. Extend its manifest and private table ACL checks to step 15 before promotion. The topic adapter ships inside server/owner-priority.mjs so the infrastructure split allowlist stays unchanged. Keep test-register.cjs out of the public bundle.
 
-Before a release, pause writers and schedulers, retain a verified encrypted pre-change snapshot and manifest, rehearse restoring into a separate clean database, compare object counts, ACLs, invitation and tenant guards, and smoke-test both owner and guest roles. On failure keep traffic closed. Restore to a new target and reconcile post-snapshot writes before any authorized switch. Do not drop live tables. Checkpoints 14, 13, 12, 11, 10, 9, 8, 6 and 0 in migrations.py are disposable CMS restores. Run the independent age test on the populated synthetic database.
+Before a release, pause writers and schedulers, retain a verified encrypted pre-change snapshot and manifest, rehearse restoring into a separate clean database, compare object counts, ACLs, invitation and tenant guards, and smoke-test both owner and guest roles. On failure keep traffic closed. Restore to a new target and reconcile post-snapshot writes before any authorized switch. Do not drop live tables. Checkpoints 15, 14, 13, 12, 11, 10, 9, 8, 6 and 0 in migrations.py are disposable CMS restores. Run the independent age test on the populated synthetic database.
 
 ## Austria and external services
 
 The test register cannot issue legal invoices or receipts. Before commercial POS enablement verify applicability, receipt contents, invoice numbering, tax treatment, refunds, signature device, FinanzOnline setup, DEP, start/annual receipts, outage procedure, immutable retention and independent reconciliation with a qualified operator. Keep the gate closed. [USP cash registers](https://www.usp.gv.at/services/suchen-und-finden/lexikon/registrierkassenpflicht.html) and [invoice guidance](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/kleinbetragsrechnungen.html).
 
 Only static synthetic fixture input is allowed on the optional cloud path. [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) does not establish account eligibility, processor terms or a permanent zero price. Local analysis is opt-in. The hosted wrapper stays deterministic for tenant data. The browser sends the topic only. Model commentary is untrusted plain text. No automatic execution or customer contact.
+
+Step 15 adds commercial_ops for owners plus anonymous find_salons, find_openings and report_review. Re-test those ACLs in the infra lane. No scheduler or hosting change. NELA_LOCAL_CHAT=enabled plus NELA_MODEL=local enables local loopback model testing only. Leave unset at deployment. No delivery or payment authority.

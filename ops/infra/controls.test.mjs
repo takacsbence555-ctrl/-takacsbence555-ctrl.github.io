@@ -17,7 +17,7 @@ function mock(opts={}){
   if(u.host==='hc-ping.com'){a.equal(config.body,'');a.equal(config.headers,undefined);return new Response('OK')}
   if(url===APP_ORIGIN+'/')return new Response('data-invite-only',{headers:opts.bad?{}:{'Cache-Control':'no-store','Content-Security-Policy':"frame-ancestors 'none'",'X-Robots-Tag':'noindex','Referrer-Policy':'no-referrer'}});
   a.equal(u.origin,env.SUPABASE_URL);
-  const data={nela_health:opts.health??good,nela_dispatch_slot:opts.slot??true,claim_due_email_notifications:[]};
+  const data={nela_ops_status:{health:opts.health??good,lanes:Array(4).fill({failures:0}),dead_email:0},nela_dispatch_slot:opts.slot??true,claim_due_email_notifications:[]};
   if(opts.deny===name)return new Response(null,{status:403});
   a.ok(name in data);return Response.json(data[name]);
  }
@@ -76,8 +76,8 @@ test('privileged scheduler rejects same project as owner UI',async()=>{
  a.deepEqual(calls,[]);
 });
 import {recurring} from './scheduler.mjs';
-test('three independent lanes gate, deduplicate and report sanitized results',async()=>{
- for(const lane of ['offers','campaigns','retention']){
+test('four independent lanes gate, deduplicate and report sanitized results',async()=>{
+ for(const lane of ['offers','campaigns','retention','renewals']){
   const key=lane.toUpperCase(),id=crypto.randomUUID(),cfg={...env,['NELA_'+key]:'approved',[key+'_PULSE']:id};
   await recurring(lane,env,closed);
   for(const result of [true,false,null]){

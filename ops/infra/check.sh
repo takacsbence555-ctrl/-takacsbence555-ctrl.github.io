@@ -17,3 +17,4 @@ test ! -e "$tmp/sites/ops/app.js"
 for fn in "$tmp"/sites/*/ops/infra/functions/*.mjs; do node "$fn"; done
 (cd "$tmp/sites/app" && PILOT_TERMS=https://pilot.example.org/terms PILOT_PRIVACY=https://pilot.example.org/privacy PILOT_IMPRINT=https://pilot.example.org/imprint PILOT_SUPPORT=https://pilot.example.org/support node audit/netlify-stage.cjs && test "$(ls -A pilot-dist |wc -l)" = 6 && node --check pilot-dist/app.js)
 echo 'PASS isolated site packages and offline pilot build'
+node ops/infra/package_test.mjs "$tmp/sites"

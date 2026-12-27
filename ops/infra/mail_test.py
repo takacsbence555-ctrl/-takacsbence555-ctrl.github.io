@@ -52,12 +52,14 @@ with tempfile.TemporaryDirectory() as d,socketserver.TCPServer(('127.0.0.1',0),S
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(crt,d+'/key')
     threading.Thread(target=server.serve_forever,daemon=True).start()
+    rejected=False
     try:
         with smtplib.SMTP(*server.server_address,timeout=4) as client:
             try:client.starttls(context=ssl.create_default_context())
-            except ssl.SSLCertVerificationError:pass
+            except ssl.SSLCertVerificationError:rejected=True
             else:raise AssertionError('untrusted certificate')
     except (smtplib.SMTPServerDisconnected,ConnectionResetError):pass
+    assert rejected
     with smtplib.SMTP(*server.server_address,timeout=4) as client:
         client.ehlo()
         assert not client.has_extn('auth') and client.mail('unit@example.invalid')[0]==530

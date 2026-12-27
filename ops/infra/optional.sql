@@ -1,4 +1,4 @@
--- Standalone extension for review AFTER all 14 release transactions. No cron enabled.
+-- Standalone extension for review AFTER all 15 release transactions. No cron enabled.
 begin;
 set local lock_timeout='3s';
 create table kavelyq_private.infra_budget(
@@ -40,7 +40,7 @@ grant execute on function public.nela_health(),public.nela_dispatch_slot() to se
 create table kavelyq_private.infra_optin(
  business_id uuid primary key references public.businesses on delete cascade,
  offers boolean not null default false, campaigns boolean not null default false,
- retention boolean not null default false, fixture boolean not null default false,
+ retention boolean not null default false, renewals boolean not null default false, fixture boolean not null default false,
  until_at timestamptz not null);
 alter table kavelyq_private.infra_optin enable row level security;
 revoke all on kavelyq_private.infra_optin from public,anon,authenticated;
@@ -56,7 +56,7 @@ end $$;
 revoke all on function public.nela_fixture_slot() from public,anon;
 grant execute on function public.nela_fixture_slot() to authenticated;
 
-create function public.nela_offers() returns boolean language plpgsql security definer set search_path='' as $$
+create function kavelyq_private.run_offers() returns boolean language plpgsql security definer set search_path='' as $$
 declare r record;
 begin
  if not kavelyq_private.infra_take('offers',288,300) then return false;end if;
@@ -71,7 +71,7 @@ begin
  return true;
 end $$;
 
-create function public.nela_campaigns() returns boolean language plpgsql security definer set search_path='' as $$
+create function kavelyq_private.run_campaigns() returns boolean language plpgsql security definer set search_path='' as $$
 declare c kavelyq_private.campaign;
 begin
  if not kavelyq_private.infra_take('campaigns',96,900) then return false;end if;
@@ -89,7 +89,7 @@ begin
  return true;
 end $$;
 
-create function public.nela_retention() returns boolean language plpgsql security definer set search_path='' as $$
+create function kavelyq_private.run_retention() returns boolean language plpgsql security definer set search_path='' as $$
 begin
  if not kavelyq_private.infra_take('retention',24,3600) then return false;end if;
  delete from kavelyq_private.sim_queue where ctid in (select s.ctid from kavelyq_private.sim_queue s
@@ -101,7 +101,76 @@ begin
  and h.created<now()-interval '30 days' order by h.created limit 500 for update of h skip locked);
  return true;
 end $$;
-revoke all on function public.nela_offers(),public.nela_campaigns(),public.nela_retention() from public,anon,authenticated;
-grant execute on function public.nela_offers(),public.nela_campaigns(),public.nela_retention() to service_role;
+revoke all on function kavelyq_private.run_offers(),kavelyq_private.run_campaigns(),kavelyq_private.run_retention() from public,anon,authenticated;
+-- A review is not an entitlement change. No auto-debit, invoice, extension or message.
+create table kavelyq_private.renewal_review(
+ benefit uuid references kavelyq_private.benefit on delete cascade, expires date, created timestamptz not null default now(), primary key(benefit,expires));
+alter table kavelyq_private.renewal_review enable row level security;
+revoke all on kavelyq_private.renewal_review from public,anon,authenticated;
+create function kavelyq_private.run_renewals() returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ if not kavelyq_private.infra_take('renewals',24,3600) then return false;end if;
+ delete from kavelyq_private.renewal_review r where not exists(
+ select from kavelyq_private.benefit t join public.businesses b on b.id=t.business_id
+ join kavelyq_private.infra_optin o on o.business_id=b.id
+ join public.customers c on c.id=t.customer and c.business_id=b.id
+ where t.id=r.benefit and t.expires=r.expires and t.kind='membership' and not exists(select from kavelyq_private.reward_event e where e.source=t.id and e.action='renew') and o.renewals and o.until_at>now() and c.deleted_at is null
+ and t.expires>=(now() at time zone b.timezone)::date-7 and kavelyq_private.business_accepts_live_operations(b.id));
+ insert into kavelyq_private.renewal_review(benefit,expires)
+ select t.id,t.expires from kavelyq_private.benefit t join public.businesses b on b.id=t.business_id
+ join kavelyq_private.infra_optin o on o.business_id=b.id join public.customers c on c.id=t.customer and c.business_id=b.id
+ where t.kind='membership' and not exists(select from kavelyq_private.reward_event e where e.source=t.id and e.action='renew') and o.renewals and o.until_at>now() and c.deleted_at is null
+ and kavelyq_private.business_accepts_live_operations(b.id)
+ and t.expires between (now() at time zone b.timezone)::date-7 and (now() at time zone b.timezone)::date+7
+ and not exists(select from kavelyq_private.renewal_review x where x.benefit=t.id and x.expires=t.expires)
+ order by t.expires,t.id limit 250 on conflict do nothing;
+ return true;
+end $$;
+revoke all on function kavelyq_private.run_renewals() from public,anon,authenticated;
+create table kavelyq_private.lane_state(
+ task text primary key, failures int not null default 0 check(failures between 0 and 5),
+ retry_at timestamptz, succeeded timestamptz, error_code text);
+alter table kavelyq_private.lane_state enable row level security;
+revoke all on kavelyq_private.lane_state from public,anon,authenticated;
+insert into kavelyq_private.lane_state(task) values ('offers'),('campaigns'),('retention'),('renewals');
+create function kavelyq_private.tick(k text) returns boolean language plpgsql security definer set search_path='' as $$
+declare s kavelyq_private.lane_state; done boolean;
+begin
+ select * into s from kavelyq_private.lane_state where task=k for update skip locked;
+ if not found then return false;end if;
+ if s.failures>=5 then return null;end if;
+ if s.retry_at>now() then return false;end if;
+ begin
+  done:=case k when 'offers' then kavelyq_private.run_offers() when 'campaigns' then kavelyq_private.run_campaigns()
+   when 'retention' then kavelyq_private.run_retention() when 'renewals' then kavelyq_private.run_renewals() end;
+  if done then update kavelyq_private.lane_state set failures=0,retry_at=null,succeeded=clock_timestamp(),error_code=null where task=k;end if;
+  return done;
+ exception when others then
+  update kavelyq_private.lane_state set failures=failures+1,retry_at=now()+make_interval(mins=>(5<<failures)),error_code=sqlstate where task=k;
+  return null;
+ end;
+end $$;
+revoke all on function kavelyq_private.tick(text) from public,anon,authenticated;
+create function public.nela_offers() returns boolean language sql security definer set search_path='' as $$ select kavelyq_private.tick('offers') $$;
+revoke all on function public.nela_offers() from public,anon,authenticated;
+grant execute on function public.nela_offers() to service_role;
+create function public.nela_campaigns() returns boolean language sql security definer set search_path='' as $$ select kavelyq_private.tick('campaigns') $$;
+revoke all on function public.nela_campaigns() from public,anon,authenticated;
+grant execute on function public.nela_campaigns() to service_role;
+create function public.nela_retention() returns boolean language sql security definer set search_path='' as $$ select kavelyq_private.tick('retention') $$;
+revoke all on function public.nela_retention() from public,anon,authenticated;
+grant execute on function public.nela_retention() to service_role;
+create function public.nela_renewals() returns boolean language sql security definer set search_path='' as $$ select kavelyq_private.tick('renewals') $$;
+revoke all on function public.nela_renewals() from public,anon,authenticated;
+grant execute on function public.nela_renewals() to service_role;
+create function public.nela_ops_status() returns jsonb language sql security definer set search_path='' as $$
+ select jsonb_build_object('health',public.nela_health(),
+ 'lanes',(select jsonb_agg(to_jsonb(s) order by task) from kavelyq_private.lane_state s),
+ 'reviews',(select count(*) from kavelyq_private.renewal_review),
+ 'dead_email',(select count(*) from public.notification_queue where channel='email' and status='failed' and attempt_count>=5),
+ 'slots',(select jsonb_object_agg(scope,used) from kavelyq_private.infra_budget where day=(now() at time zone 'UTC')::date))
+$$;
+revoke all on function public.nela_ops_status() from public,anon,authenticated;
+grant execute on function public.nela_ops_status() to service_role;
 notify pgrst,'reload schema';
 commit;

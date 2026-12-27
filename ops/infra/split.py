@@ -6,7 +6,7 @@ def prepare(source,dest):
     common=['ops/infra/deployment.mjs','server/notifications.cjs']
     for profile,functions,extra in [
         ('app',['owner-priority'],['ops/infra/fixture.mjs','audit/build-pilot.cjs','audit/netlify-stage.cjs','vercel.json','index.html','app.js','style.css','product-core.js','multi-industry-preview.js','server/owner-priority.mjs','server/product-runtime.cjs','server/pilot-adapters.cjs']),
-        ('ops',['webhook','health','dispatch','offers','campaigns','retention'],['server/notification-runtime.cjs','ops/infra/scheduler.mjs'])]:
+        ('ops',['webhook','health','dispatch','offers','campaigns','retention','renewals'],['server/notification-runtime.cjs','ops/infra/scheduler.mjs'])]:
         target=dest/profile
         for path in common+extra+['ops/infra/functions/'+name+'.mjs' for name in functions]:
             out=target/path

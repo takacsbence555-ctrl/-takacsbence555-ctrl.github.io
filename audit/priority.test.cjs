@@ -81,3 +81,24 @@ test('owner endpoint loads from the infra split allowlist without the ops worker
  const {handle}=await import(require('node:url').pathToFileURL(path.join(root,'owner-priority.mjs')).href);
  assert.equal((await handle(req(''),{},()=>assert.fail('network'))).status,401);
 });
+test('conversational questions stay on explicitly enabled loopback and context contains allowlisted figures only',async()=>{
+ const {handle}=await import('../server/owner-priority.mjs');
+ const local={...env,NELA_LOCAL_CHAT:'enabled'},calls=[];
+ const ask=(host='http://127.0.0.1:8080',question='How has it changed?')=>new Request(host+'/api/owner-priority',{method:'POST',headers:{Authorization:'Bearer isolated-example',Origin:host,'X-Nela-Topic':'revenue','Content-Type':'application/json'},body:JSON.stringify({question})});
+ const send=async(url,o)=>{
+  calls.push([url,o.body]);
+  if(url.endsWith('/user'))return Response.json({id:'owner'});
+  if(url.endsWith('/owner_priority'))return Response.json({provider:'local'});
+  if(url.endsWith('/business_tools'))return Response.json([{topic:'revenue',facts:{revenue:3300}},{topic:'inventory',facts:{inventory:5,email:'private'}},{topic:'revenue',facts:{revenue:3000}}]);
+  return Response.json({done:true,response:JSON.stringify({choice:0,analysis:'Recorded value increased.'})});
+ };
+ assert.equal((await handle(ask('https://host.invalid'),local,send)).status,403);
+ assert.equal((await handle(ask(),env,send)).status,403);
+ assert.equal((await handle(ask(undefined,'x'.repeat(1300)),local,send)).status,413);
+ assert.equal(calls.length,0);
+ const d=await (await handle(ask(),local,send)).json();
+ assert.equal(d.delta,300);assert.equal(d.source,'model');assert.equal(d.requiresApproval,true);
+ assert.doesNotMatch(JSON.stringify(calls.slice(0,-1)),/How has/);
+ assert.equal(calls.at(-1)[0],'http://127.0.0.1:11434/api/generate');
+ assert.match(calls.at(-1)[1],/How has/);assert.match(calls.at(-1)[1],/inventory/);assert.doesNotMatch(calls.at(-1)[1],/private|isolated-example/);
+});

@@ -59,8 +59,10 @@ export async function health(env,net=fetch){
  let severity='P1';
  try{
   if(!valid(env))stop();
-  const data=await rpc(env,call,'nela_health');
+  const report=await rpc(env,call,'nela_ops_status');
+  const data=report?.health;
   if(data?.isolation===false)severity='P0';
+  if(!Array.isArray(report?.lanes)||report.lanes.length!==4||report.lanes.some(x=>x.failures!==0)||report.dead_email!==0)stop();
   if(data?.isolation!==true||data.stale!==false||data.unacknowledged!==false)stop();
   const r=await call(env.APP_ORIGIN+'/',{cache:'no-store'});
   if(r.status!==200||!r.headers.get('cache-control')?.includes('no-store')||
@@ -76,7 +78,7 @@ export async function webhook(request,env,net=fetch){
  return runtime(env,bounded(net,AbortSignal.timeout(15000))).webhook(request);
 }
 export async function recurring(task,env,net=fetch){
- if(!['offers','campaigns','retention'].includes(task))stop();
+ if(!['offers','campaigns','retention','renewals'].includes(task))stop();
  const key=task.toUpperCase();
  if(env['NELA_'+key]!=='approved')return off();
  const id=env[key+'_PULSE'];
