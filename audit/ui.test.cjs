@@ -182,7 +182,7 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
  await test('synthetic owner populates all dynamic commercial forms and sends only bounded operations',async()=>{
   const x=setup();await settle();x.w.__auditOwner();
   const item={id:'a',name:'<b>One</b>',label:'QA',version:1,remaining:2,kind:'room'};
-  const a={business:'audit',sites:[item],staff:[item],clients:[item],services:[item],resources:[item],catalog:[],visits:[],zone:'Europe/Vienna',day:'2037-01-05',stock:[{...item,lots:[item],order:{id:'b',units:3},balance:2,fifo:100,average:100}]};
+  const a={business:'audit',sites:[item],staff:[item],clients:[item],services:[item],resources:[item],catalog:[],visits:[],zone:'Europe/Vienna',day:'2037-01-05',stock:[{...item,name:'Material · TEST',lots:[item],order:{id:'b',units:3},balance:2,fifo:100,average:100}]};
   const d={business:'audit',benefits:[{...item,kind:'points',customer:'a',balance:4,expires:'2037-01-05'}],performance:[],campaigns:[{...item,status:'draft',title:'QA'}],listing:null,ratings:[{...item,stars:3,text:'<img src=x>',state:'pending'}],memory:[],ledger:[{...item,cents:150,revision:1,booking:'b',document:{number:'TEST',net:100}}]};
   const writes=[];
   x.w.fetch=async(u,o)=>{
@@ -201,7 +201,10 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
     }
     const before=writes.length;
     f.requestSubmit();await settle();
-    if(f.dataset.op!=='filter')assert.equal(writes.length,before+1,id+' '+f.dataset.op);
+    if(f.dataset.op==='scan'){
+     assert.equal(writes.length,before);
+     assert.equal(x.q('[data-op=count] [name=units]'),x.w.document.activeElement);
+    }else if(f.dataset.op!=='filter')assert.equal(writes.length,before+1,id+' '+f.dataset.op);
    }
    x.w.closeDrawer();
   }
@@ -219,6 +222,24 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   resolve(response);await pending;await settle();assert(!x.q('#testLedger [data-sim=start]'));
   x.w.fetch=async()=>response;
   await x.w.inspectSandbox();await settle();assert(x.q('#testLedger [data-sim=start]'));x.w.close();
+ });
+ await test('guest balance pass is cleared, failure permits retry, appeals never submit a pass',async()=>{
+  const x=setup(undefined,true);await settle();
+  const panel=x.w.document.createElement('section');x.w.document.body.append(panel);
+  const calls=[];
+  x.w.fetch=async(u,o)=>{
+   const p=JSON.parse(o.body).p;calls.push(p);
+   if(calls.length===1)throw Error('offline');
+   return {ok:true,text:async()=>JSON.stringify(p.op==='appeal'?true:[{kind:'points',balance:45,expires:'2037-01-05'}])};
+  };
+  x.w.benefitPortal(panel,'example',true);
+  const f=panel.querySelector('form'),code=f.elements.code;
+  for(const name of ['balances','unsubscribe','appeal']){
+   code.value='a'.repeat(36);f.requestSubmit(f.querySelector('[value='+name+']'));await settle();
+   assert.equal(code.value,'');
+   assert.match(panel.querySelector('p').textContent,({balances:/Not confirmed/,unsubscribe:/Marketing stopped.*45/,appeal:/Appeal submitted/})[name]);
+  }
+  assert.deepEqual(calls[2],{op:'appeal'});x.w.close();
  });
  await test('guest visit builder retains ordered service and employee choices and quoted prices',async()=>{
   const x=setup(undefined,true);await settle();

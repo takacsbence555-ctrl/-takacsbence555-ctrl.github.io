@@ -5,7 +5,6 @@ This register supersedes earlier product scope notes for the release branch only
 - T [Treatwell calendar](https://www.treatwell.co.uk/partners/manage-your-calendar/) and [partner platform](https://www.treatwell.co.uk/partners/pricing/)
 - F [Fresha waitlist](https://www.fresha.com/help-center/knowledge-base/calendar/259-set-up-and-manage-your-waitlist) and [benefits](https://www.fresha.com/help-center/knowledge-base/memberships-packages-and-gift-cards/101270-memberships-overview)
 - B [Booksy features](https://biz.booksy.com/features) and [customer outreach](https://biz.booksy.com/en-gb/blog/your-back-to-business-101-checklist)
-
 | Lens | Acceptance check | Implementation and evidence target | Outstanding acceptance |
 |---|---|---|---|
 | T | Book a published service at a valid time | guest browser, site_availability, book_at_site | real configured salon |
@@ -15,22 +14,22 @@ This register supersedes earlier product scope notes for the release branch only
 | T | Repeat staff shifts and cap seats | owner_supply weekly, seats | recurring exceptions |
 | T | Restrict staff to assigned sites | roster_access and staff_capacity, revoked user test | delegated editing |
 | N | Restrict services and prices by branch | offering, SQL booked cents | external price feeds |
-| N | Exclude room, chair and device overlaps | busy range constraint | pooled alternatives, maintenance |
+| N | Exclude room, chair and device overlaps | busy range constraint | dedicated spare in 16, open pool pending |
 | T | Book consecutive services atomically | bundle RPC, 8 parts, owner form 3 | guest cart via visit_options, reserve_visit and manage_visit. Verify real calendar onboarding |
 | F | Add and withdraw a waitlist request | private token and consent | delivery to real device |
 | F | Hold first matching cancellation | offer_slot, waitlist_offer, single-use acceptance | outbound notice and continuous scheduler. Rotation runs on private link access |
 | B | Record client activity and consent | CRM journeys and suppression tests | customer account portal |
 | B | Prompt reminders and rebooking | simulation queue, retry tests | external scheduling and receipts |
-| B | Segment new, regular and due visitors | business_tools campaign and process | unattended scheduling, templates |
+| B | Segment new, regular and due visitors | business_tools campaign and process | unattended scheduling |
 | B | Require approval and suppress revocations | audience trigger, isolated product.sql | delivery remains forbidden |
 | B | Attribute completed value once per visit | campaign_report, 14 days after simulated contact | no causal or net profit inference |
-| B | Moderate one verified-visit review | submit_review and opt-in salon_directory | abuse reporting and appeals |
-| T | Discover salons and start checkout | ?view=directory, city, name, category, displayed rating on up to 100 listings | geospatial search and pagination |
+| B | Moderate one verified-visit review | submit_review and opt-in salon_directory | independent moderation review |
+| T | Discover salons and start checkout | ?view=directory, city, name, category, displayed rating on up to 100 listings | radius search |
 | F | Redeem service packages and member units | benefit and redemption, optimistic versions | auto-renewal, shared plans |
-| F | Issue points and gift credit | automatic visit points and owner-issued balances | transfer and settlement |
+| F | Issue points and gift credit | automatic visit points and owner-issued balances | settlement |
 | B | Effective-dated commission and performance | 30-day completed value | payroll, splits and reversals |
 | N | Track vendors, SKU and fractional materials | owner_supply, plan receipts and consumption | cross-site cost reconciliation |
-| N | Receive partial orders, return or waste a lot | salon_desk stock movements | supplier credit notes |
+| N | Receive partial orders, return or waste a lot | salon_desk stock movements | reconcile with external invoices |
 | N | Count stock and exclude expired lots | lot_change, inventory drawer | audited stocktake close |
 | N | Compare FIFO and moving cost | lot balances, average, controlled fixture | ledger reconciliation and FX |
 | N | Forecast replenishment | target, usage and supplier days | seasonality |
@@ -40,19 +39,23 @@ This register supersedes earlier product scope notes for the release branch only
 | N | Compare prior aggregate answers | history, owner-priority and local model adapter | actual model evaluation |
 | N | Require approval before business actions | decision log and simulation-only campaign approval | audited automatic execution |
 | N | Deny cross-salon data access and prove recovery | isolated owner, migrations.py and recovery.py | full infra rehearsal on identical candidate |
-
-| F | Stocktake and vendor credits | commercial_ops versioned count and return references | cross-site balance sheet and barcode scanning |
-| B | Prepare segmented outreach | stored templates and campaigns | A/B allocation and delivery |
-| F | Delegate benefits | logged gift transfers and manual renewals | authenticated beneficiary portal |
+| F | Stocktake and vendor credits | commercial_ops versioned count and return references | cross-site balance sheet |
+| B | Prepare segmented outreach | stored templates and campaigns | external delivery and variant conversion rates |
+| F | Delegate benefits | logged gift transfers and manual renewals | online changes and authenticated renewals |
 | T | Discover salons | find_salons pages, coordinates, reviews and find_openings | radius, embedded map and cross-salon availability |
 | N | Assess business proposals | numeric history, forecasts and reversible draft | long-term attribution, live model acceptance |
 | N | Adjust test invoices | linked credit documents and commission shares | payment reconciliation and fiscal validation |
+| F | Guest balances and unsubscribe | private booking plus separate ten-minute one-use customer code | self-service redemption and standalone unsubscribe link |
+| T | Resource downtime | maintenance blocks or dedicated same-kind spare within one site | unresolved holds, changing windows |
+| B | Appeal hidden feedback | one appeal per completed visit, moderation trail | independent adjudication |
+| B | Compare variants | template draft B, simulated audience counts, suppression | causal attribution |
+| N | Scan stock code | keyboard input SKU focuses count only on unique match | scanner hardware |
 
 ## Release contract
 
-Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql and product/visits.pending.sql followed by product/administration.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Infrastructure 9188d15 covers fourteen steps. Extend its manifest and private table ACL checks to step 15 before promotion. The topic adapter ships inside server/owner-priority.mjs so the infrastructure split allowlist stays unchanged. Keep test-register.cjs out of the public bundle.
+Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql and product/visits.pending.sql followed by product/administration.pending.sql and product/portal.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Infrastructure 6cadb50 targets fifteen steps. Extend its manifest and private table ACL checks to step 16 before promotion. The topic adapter ships inside server/owner-priority.mjs so the infrastructure split allowlist stays unchanged. Keep test-register.cjs out of the public bundle.
 
-Before a release, pause writers and schedulers, retain a verified encrypted pre-change snapshot and manifest, rehearse restoring into a separate clean database, compare object counts, ACLs, invitation and tenant guards, and smoke-test both owner and guest roles. On failure keep traffic closed. Restore to a new target and reconcile post-snapshot writes before any authorized switch. Do not drop live tables. Checkpoints 15, 14, 13, 12, 11, 10, 9, 8, 6 and 0 in migrations.py are disposable CMS restores. Run the independent age test on the populated synthetic database.
+Before a release, pause writers and schedulers, retain a verified encrypted pre-change snapshot and manifest, rehearse restoring into a separate clean database, compare object counts, ACLs, invitation and tenant guards, and smoke-test both owner and guest roles. On failure keep traffic closed. Restore to a new target and reconcile post-snapshot writes before any authorized switch. Do not drop live tables. Checkpoints 16, 15, 14, 13, 12, 11, 10, 9, 8, 6 and 0 in migrations.py are disposable CMS restores. Run the independent age test on the populated synthetic database.
 
 ## Austria and external services
 
@@ -61,3 +64,7 @@ The test register cannot issue legal invoices or receipts. Before commercial POS
 Only static synthetic fixture input is allowed on the optional cloud path. [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) does not establish account eligibility, processor terms or a permanent zero price. Local analysis is opt-in. The hosted wrapper stays deterministic for tenant data. The browser sends the topic only. Model commentary is untrusted plain text. No automatic execution or customer contact.
 
 Step 15 adds commercial_ops for owners plus anonymous find_salons, find_openings and report_review. Re-test those ACLs in the infra lane. No scheduler or hosting change. NELA_LOCAL_CHAT=enabled plus NELA_MODEL=local enables local loopback model testing only. Leave unset at deployment. No delivery or payment authority.
+
+Step 16 follows 15. Pin product/extensions.sha256, test portal_admin (owner), portal_guest (anonymous or authenticated with booking capability), private portal_pass, moderation_log and maintenance. No new scheduler needed for enforcement. Expired passes are rejected by database time and replaced on issue. Purge expired rows via a privileged retention job before production. A/B counts use current eligible simulated recipients. Never use as delivery evidence. Keep the existing ops schedulers separate and off. Verify identity before sharing a balance code in person. No financial mutation via the guest capability.
+
+Keep provider credentials outside the public bundle. Server providerChecks(env) is offline and returns only labels. For a synthetic preflight only, NELA_SMTP_CHECK=synthetic expects SMTP_HOST=smtp-relay.brevo.com, SMTP_PORT=587, SMTP_TLS=starttls-required, SMTP_LOGIN, SMTP_KEY and SMTP_FROM. Never install SMTP credentials on the app frontend. Configure Auth separately only on approval. The isolated ops mail_test.py exercises loopback TLS and fake credentials. See https://help.brevo.com/hc/en-us/articles/360001005870-SMTP-relay . CF_ACCOUNT and CF_AI_TOKEN are server-only. Leave CF_FREE_FIXTURE, NELA_MODEL and NELA_LOCAL_CHAT unset. Only a fixed synthetic payload is allowed with fixture policy, NELA_MODEL=fixture and CF_FREE_FIXTURE=yes. Run node --test audit/priority.test.cjs for the four-topic, 24-case deterministic output contract. This does not evaluate real model accuracy.

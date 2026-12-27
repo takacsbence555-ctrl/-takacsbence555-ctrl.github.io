@@ -294,3 +294,36 @@ test('owner desk · location equipment and private analysis',async({page},info)=
  console.log('Desk scans',10,'findings',JSON.stringify(findings));
  expect(findings).toEqual([]);
 });
+test('visit builder · recover lookup, validate details and lock uncertain submission',async({page},info)=>{
+ await isolate(page);
+ let searches=0,submissions=0;
+ await page.route('**/rpc/visit_options',route=>{
+  searches++;
+  return route.fulfill({status:searches===1?503:200,json:searches<3?[]:[{time:'10:00',prices:[1200,3000],total:4200,site:'qa'}]});
+ });
+ await page.route('**/rpc/reserve_visit',route=>{submissions++;return route.fulfill({status:503,json:{}});});
+ await page.goto('/?view=booking');
+ await page.waitForLoadState('networkidle');
+ await page.evaluate(()=>buildVisit({business:{name:'QA'},staff:[{display_name:'QA',public_slug:'staff'}],services:[{name:'Cut',public_slug:'cut'}]}));
+ const status=page.locator('#visitStatus');
+ await press(page,'#moreParts',info);
+ await expect(page.locator('#visitParts fieldset')).toHaveCount(3);
+ await press(page,'#visitParts button',info);
+ await page.locator('#visitSearch input').fill('2037-01-05');
+ await press(page,'#visitSearch .primary',info);
+ await expect(status).toContainText(/unavailable|nicht verfügbar/);
+ await press(page,'#visitSearch .primary',info);
+ await expect(status).toContainText(/No shared|Kein Termin/);
+ await press(page,'#visitSearch .primary',info);
+ const f=page.locator('#visitChoices');
+ await expect(f.locator('select')).toBeVisible();
+ await press(page,f.locator('button'),info);
+ expect(submissions).toEqual(0);
+ await f.locator('[name=guest]').fill('Synthetic Visit');
+ await f.locator('[name=email]').fill('test@example.invalid');
+ await f.locator('[type=checkbox]').check();
+ await press(page,f.locator('button'),info);
+ await expect(status).toContainText(/not confirmed|unbestätigt/);
+ await expect(f.locator('button')).toBeDisabled();
+ expect(submissions).toEqual(1);
+});
