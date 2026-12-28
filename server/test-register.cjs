@@ -48,34 +48,69 @@ module.exports={draft,processor};
 
 // One disposable journal per synthetic tenant. No storage or network adapters.
 function register(tenant,adapter='approved'){
- const processEvent=processor(tenant,adapter), entries=new Map(),credits=new Set();
- function post({business,key,kind,invoice,reference,issued}){
+ const processEvent=processor(tenant,adapter), entries=new Map(),credits=new Map();
+ const rate=n=>Number.isInteger(n)&&n>=0&&n<=10000;
+ function commission(gross,bps,share){
+  const pool=Math.round(gross*bps/10000),assistant=Math.round(pool*share/10000);
+  return {primary:pool-assistant,assistant};
+ }
+ function post({business,key,kind,invoice,reference,issued,quantities,commissionBps,assistantBps}){
   check(business===tenant&&typeof key==='string'&&/^sim_[a-z0-9]{1,32}$/.test(key));
   const credit=kind==='refund',source=entries.get(reference)?.result.document;
+  const old=entries.get(key),sequence=old?.sequence??entries.size+1;
+  let document,counts;
   if(credit){
    check(invoice===undefined&&source&&!source.original&&issued>=source.issued);
-  }else check(reference===undefined&&issued===undefined&&invoice&&!invoice.original);
-  const old=entries.get(key);
-  const sequence=old?.sequence??entries.size+1;
-  const document=draft(credit?{...source,issued,sequence,original:source.number,
-   lines:source.items,rates:source.totals.map(t=>t.bps)}:{...invoice,sequence});
+   check(commissionBps===undefined&&assistantBps===undefined);
+   commissionBps=source.commissionBps;assistantBps=source.assistantBps;
+   check(quantities===undefined||(Array.isArray(quantities)&&quantities.length===source.items.length));
+   counts=source.items.map((line,i)=>{
+    const count=quantities===undefined?line.count:quantities[i];
+    check(Number.isSafeInteger(count)&&count>=0&&count<=line.count);
+    return count;
+   });
+   const lines=source.items.map((line,i)=>({...line,count:counts[i]})).filter(line=>line.count);
+   document=draft({...source,issued,sequence,original:source.number,lines,rates:source.totals.map(t=>t.bps)});
+   document.sourceQuantities=counts;
+  }else{
+   check(reference===undefined&&issued===undefined&&quantities===undefined&&invoice&&!invoice.original);
+   if(commissionBps===undefined)commissionBps=0;
+   if(assistantBps===undefined)assistantBps=0;
+   check(rate(commissionBps)&&rate(assistantBps));
+   document=draft({...invoice,sequence});
+  }
+  document.commissionBps=commissionBps;document.assistantBps=assistantBps;
   const signature=JSON.stringify([kind,reference,document]);
   if(old){check(old.signature===signature);return structuredClone(old.result);}
-  check(!credit||!credits.has(reference));
+  let next;
+  if(credit){
+   const prior=credits.get(reference)||counts.map(()=>0);
+   next=prior.map((n,i)=>n+counts[i]);
+   check(next.every((n,i)=>n<=source.items[i].count));
+   const credited=(units,rate)=>source.items.reduce((v,t,i)=>v+(rate===undefined||t.bps===rate?units[i]*t.unitCents:0),0);
+   // Difference of cumulative rounded amounts keeps penny refunds reversible.
+   for(const t of document.totals){
+    const tax=units=>Math.round(credited(units,t.bps)*t.bps/(10000+t.bps));
+    t.tax=tax(prior)-tax(next);t.net=t.gross-t.tax;
+   }
+   const remaining=units=>commission(source.gross-credited(units),commissionBps,assistantBps);
+   const before=remaining(prior),after=remaining(next);
+   document.commission={primary:after.primary-before.primary,assistant:after.assistant-before.assistant};
+  }else document.commission=commission(document.gross,commissionBps,assistantBps);
   const event=processEvent({business,key,kind,reference,cents:Math.abs(document.gross)});
   const result={event,document:event.status==='approved'?document:null};
   entries.set(key,{signature,result,sequence});
-  if(credit&&result.document)credits.add(reference);
+  if(credit&&result.document)credits.set(reference,next);
   return structuredClone(result);
  }
  function reconcile(business,statement){
   check(business===tenant&&Array.isArray(statement));
   const expected=new Map(),unexpected=[],mismatched=[],seen=new Set();
   const lines=['key;number;original;issued;kind;bps;gross_cents;tax_cents;net_cents;currency'];
-  let gross=0,tax=0;
+  let gross=0,tax=0,primary=0,assistant=0;
   for(const [key,{result:{event,document:d}}] of entries){
    if(!d)continue;
-   expected.set(key,d.gross);
+   expected.set(key,d.gross);primary+=d.commission.primary;assistant+=d.commission.assistant;
    for(const t of d.totals){
     gross+=t.gross;tax+=t.tax;
     lines.push([key,d.number,d.original||'',d.issued,event.kind,t.bps,t.gross,t.tax,t.net,'EUR'].join(';'));
@@ -88,7 +123,7 @@ function register(tenant,adapter='approved'){
    else if(expected.get(key)!==cents)mismatched.push(key);
    expected.delete(key);
   }
-  return {sandbox:true,settled:false,gross,tax,net:gross-tax,missing:[...expected.keys()],unexpected,mismatched,
+  return {sandbox:true,settled:false,commission:{primary,assistant},gross,tax,net:gross-tax,missing:[...expected.keys()],unexpected,mismatched,
    matched:!expected.size&&!unexpected.length&&!mismatched.length,csv:lines.join('\r\n')};
  }
  return {post,reconcile};

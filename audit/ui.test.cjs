@@ -187,6 +187,8 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   assert.deepEqual(Object.keys(data[0]).sort(),['city','page','stars','term']);
   assert.match(x.q('#results').textContent,/Shop 3.*0.0 km.*Shop 0.*2.2 km/);
   assert.doesNotMatch(x.q('#results').textContent,/Shop [12]/);
+  assert(x.q('#salesEntry').classList.contains('hidden'));
+  x.w.closeDrawer();assert(!x.q('#salesEntry').classList.contains('hidden'));
   x.w.close();
  });
  await test('directory search escapes salon and review fields, keeps the slug in one parameter',async()=>{
@@ -215,7 +217,7 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   const x=setup();await settle();x.w.__auditOwner();
   const item={id:'a',name:'<b>One</b>',label:'QA',version:1,remaining:2,kind:'room'};
   const a={business:'audit',sites:[item],staff:[item],clients:[item],services:[item],resources:[item],catalog:[],visits:[],zone:'Europe/Vienna',day:'2037-01-05',stock:[{...item,name:'Material · TEST',lots:[item],order:{id:'b',units:3},balance:2,fifo:100,average:100}]};
-  const d={business:'audit',benefits:[{...item,kind:'points',customer:'a',balance:4,expires:'2037-01-05'}],performance:[],campaigns:[{...item,status:'draft',title:'QA'}],listing:null,ratings:[{...item,stars:3,text:'<img src=x>',state:'pending'}],memory:[],ledger:[{...item,cents:150,revision:1,booking:'b',document:{number:'TEST',net:100}}]};
+  const d={business:'audit',benefits:[{...item,kind:'points',customer:'a',balance:4,expires:'2037-01-05'}],performance:[],campaigns:[{...item,status:'draft',title:'QA'}],listing:null,ratings:[{...item,stars:3,text:'<img src=x>',state:'pending'}],memory:[],ledger:[{...item,cents:150,tax_cents:25,tax_bps:2000,revision:1,booking:'b',kind:'balance',document:{number:'TEST-1',net:125}},{id:'r',reference:'a',cents:-60,tax_cents:-10,tax_bps:2000,revision:2,booking:'b',kind:'refund',document:{number:'TEST-2',originalNumber:'TEST-1',net:-50}}]};
   const writes=[];
   x.w.fetch=async(u,o)=>{
    const p=JSON.parse(o?.body||'{}').p;
@@ -224,6 +226,14 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   };
   for(const id of ['locations','calendar','staff','customers','settings','money','inventory','operator','grow','impact']){
    x.w.renderModule(id);await x.w.openDesk();assert(!x.q('#salonDesk b img,#salonDesk img'));
+   if(id==='money'){
+    const field=x.q('#testStatement'),check=x.q('#compareTest'),out=x.q('#comparison'),prior=writes.length;
+    assert.equal(x.q('#salonDesk input[name=id][value=a]').form.elements.units.max,'90');
+    field.value='TEST-1;150\nTEST-2;-60';check.click();assert.match(out.textContent,/entries match/);assert.equal(field.value,'');
+    field.value='TEST-1;151\nTEST-3;10';check.click();assert.match(out.textContent,/missing.*TEST-2.*different.*TEST-1.*unknown.*TEST-3/);
+    field.value='TEST-1;150\nTEST-1;150';check.click();assert.match(out.textContent,/unique/);
+    assert.equal(writes.length,prior);
+   }
    const forms=x.qa('#salonDesk form');
    assert(forms.length,id);
    for(let j=0;j<forms.length;j++){

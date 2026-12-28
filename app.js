@@ -106,6 +106,36 @@ const deskLinks={
 function deskButton(id){
  const link=deskLinks[id];return link?'<button type="button" class="secondary" id="deskOpen">'+link[1]+'</button>':'';
 }
+// Reconcile only the visible synthetic EUR window. Never send or store pasted text.
+function compareTestStatement(ledger,text){
+ if(typeof text!=='string'||text.length>24000||!text.trim())throw Error('format');
+ const entries=text.trim().split(/\r?\n/);
+ if(entries.length>200)throw Error('size');
+ const expected=new Map(ledger.map(r=>[r.document.number,r.cents]));
+ if(expected.size!==ledger.length)throw Error('ambiguous');
+ const seen=new Set(),different=[],unknown=[];
+ for(const raw of entries){
+  const pair=/^(TEST-[a-zA-Z0-9-]{1,48});(-?[1-9]\d{0,8})$/.exec(raw.trim());
+  if(!pair||seen.has(pair[1]))throw Error('format');
+  const id=pair[1];seen.add(id);
+  if(!expected.has(id))unknown.push(id);
+  else if(expected.get(id)!==Number(pair[2]))different.push(id);
+  expected.delete(id);
+ }
+ return {missing:[...expected.keys()],different,unknown};
+}
+function testSaleWindow(rows){
+ const remaining=new Map(),groups=new Map();
+ for(const r of rows){
+  if(r.cents>0)remaining.set(r.id,r.cents);
+  const t=groups.get(r.tax_bps)||{gross:0,tax:0};
+  t.gross+=r.cents;t.tax+=r.tax_cents;groups.set(r.tax_bps,t);
+ }
+ for(const r of rows)if(r.cents<0&&remaining.has(r.reference)){
+  remaining.set(r.reference,remaining.get(r.reference)+r.cents);
+ }
+ return {remaining,groups};
+}
 async function openDesk(){
  const [view,title]=deskLinks[state.module],epoch=ownerSessionEpoch,business=ownerDashboardData.business.id;
  openDrawer('<h2>'+title+'</h2><p role="status" id="deskMessage"></p><div id="salonDesk"></div>');
@@ -194,11 +224,14 @@ async function openDesk(){
   if(view==='sales'&&ownerDashboardData.business.currency&&ownerDashboardData.business.currency!=='EUR'){
    html='<p role="status">Test checkout is available for EUR salons only. Your existing business currency is unchanged.</p>';
   }else if(view==='sales'){
+   const {remaining,groups}=testSaleWindow(d.ledger);
    const csv=['document;original;date;type;gross_cents;tax_cents;net_cents;bps;currency',...d.ledger.map(r=>[r.document.number,r.document.originalNumber||'',r.created,r.kind,r.cents,r.tax_cents,r.document.net,r.tax_bps,'EUR'].join(';'))].join('\r\n');
    html='<p>TEST ONLY · EUR · No payment, tax invoice or fiscal receipt. Latest 200 sandbox events.</p>'+
+    [...groups].map(([rate,t])=>'<p>'+Number(rate)/100+'% · Gross '+escape(fmt(t.gross))+' · Tax '+escape(fmt(t.tax))+' · Net '+escape(fmt(t.gross-t.tax))+'</p>').join('')+
+    '<details><summary>Compare test statement</summary><label>One test document and signed cents per line, e.g. TEST-1;1200. Synthetic entries only. Checks this window only.<textarea id="testStatement" maxlength="24000" autocomplete="off" spellcheck="false"></textarea></label><button class="secondary" type="button" id="compareTest">Compare locally</button><p role="status" id="comparison"></p></details>'+
     download('sandbox.csv',csv,'Save accounting sample')+form('sale',ref+pick('kind','Operation',['deposit','balance','no_show'])+num('units','Amount in cents',100000000,1)+num('bps','Tax basis points · 100 = 1%',10000),'Simulate transaction')+
     d.ledger.map(r=>'<p>'+escape(r.document.number)+' · '+r.kind+' · EUR '+(r.cents/100).toFixed(2)+' · '+download('simulation.json',JSON.stringify(r.document,null,2),'Save draft')+'</p>'+
-     (r.cents>0?form('sale',record(r.id)+hidden('booking',r.booking)+hidden('kind','refund')+num('units','Refund cents',r.cents,1),'Simulate refund'):'')).join('');
+     (remaining.get(r.id)>0?form('sale',record(r.id)+hidden('booking',r.booking)+hidden('kind','refund')+num('units','Refund cents',remaining.get(r.id),1),'Simulate refund'):'')).join('');
   }
   if(view==='advisor'){
    html='<p>Ask about revenue, rebooking, capacity or inventory. Only the topic and aggregate figures are saved. '+(localChat?'Local chat enabled. Do not enter personal data.':'Questions stay in this browser.')+'</p>'+
@@ -253,6 +286,16 @@ async function openDesk(){
    }
   }
   box.innerHTML=html;
+  const compare=box.querySelector('#compareTest');
+  if(compare)compare.onclick=()=>{
+   if(!current())return;
+   const field=box.querySelector('#testStatement'),out=box.querySelector('#comparison');
+   try{
+    const diff=compareTestStatement(d.ledger,field.value);
+    out.textContent=Object.entries(diff).filter(([,ids])=>ids.length).map(([k,ids])=>k+' · '+ids.join(', ')).join(' / ')||'Visible test entries match. No settlement verified.';
+   }catch{out.textContent='Use up to 200 unique TEST references with signed whole cents.';}
+   finally{field.value='';}
+  };
   box.dirty=false;box.oninput=()=>{box.dirty=true;};
   if(filter.site&&box.querySelector('[data-op=filter]'))box.querySelector('[data-op=filter] select').value=filter.site;
   box.onsubmit=e=>{
@@ -1500,6 +1543,10 @@ function closeDrawer() {
   drawerRevision++;
   $("#drawer").classList.add("hidden");
   $("#overlay").classList.add("hidden");
+  if($('#salonSearch')&&$('#salesEntry')?.dataset.directoryCover==='true'){
+   const cover=$('#salesEntry');delete cover.dataset.directoryCover;
+   if(!ownerAccessToken){cover.classList.remove('hidden');cover.querySelector('a[href="?view=directory"]')?.focus();return;}
+  }
   if(drawerReturnFocus?.isConnected)drawerReturnFocus.focus();
 }
 function appointment() {
@@ -2999,7 +3046,7 @@ async function openIntelligenceReview(){
  $$('[data-approve-draft]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await ownerRpc('owner_approve_business_action',{p_id:b.dataset.approveDraft});if(current())await openIntelligenceReview();}catch{if(!current())return;$('#decisionResult').textContent='Approval was not saved. The request or consent may have changed.';b.disabled=false;}});
  }catch{if(!current())return;const out=$('#intelligenceResult');if(out)out.textContent='Intelligence data could not be loaded. No action was taken.';}
 }
-(async()=>{const token=withdrawalToken;if(!token)return;openDrawer('<h2>Withdraw waitlist request</h2><p>This removes contact permission for this request.</p><button id="withdrawWaitlist" class="primary">Withdraw request</button><p id="withdrawResult" role="status"></p>');void showWaitOffer(token);$('#withdrawWaitlist').onclick=async()=>{const b=$('#withdrawWaitlist'),out=$('#withdrawResult');b.disabled=true;out.textContent='Withdrawing…';try{const changed=await supabaseRpc('withdraw_public_waitlist',{p_token:token});out.textContent=changed?'Request withdrawn. Contact permission removed.':'Request is already withdrawn or the link is invalid.';}catch{out.textContent='Could not withdraw. Please retry.';b.disabled=false;}};})();
+(async()=>{const token=withdrawalToken;if(!token)return;$('#salesEntry')?.classList.add('hidden');openDrawer('<h2>Withdraw waitlist request</h2><p>This removes contact permission for this request.</p><button id="withdrawWaitlist" class="primary">Withdraw request</button><p id="withdrawResult" role="status"></p>');void showWaitOffer(token);$('#withdrawWaitlist').onclick=async()=>{const b=$('#withdrawWaitlist'),out=$('#withdrawResult');b.disabled=true;out.textContent='Withdrawing…';try{const changed=await supabaseRpc('withdraw_public_waitlist',{p_token:token});out.textContent=changed?'Request withdrawn. Contact permission removed.':'Request is already withdrawn or the link is invalid.';}catch{out.textContent='Could not withdraw. Please retry.';b.disabled=false;}};})();
 
 function syncGuestBookingSummary(server){
  const b=state.guestBooking;if(!b)return;
@@ -3046,8 +3093,12 @@ async function showWaitOffer(token){
  }catch{/* Withdrawal must still work when no offers are installed. */}
 }
 if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalToken&&!state.guestManageToken){
+ const cover=$('#salesEntry');
+ if(cover&&!cover.classList.contains('hidden')){
+  cover.dataset.directoryCover='true';cover.classList.add('hidden');
+ }
  openDrawer('<h2>Find a salon</h2><form id="salonSearch"><label>City<input name="city" maxlength="64"></label><label>Salon or category<input name="term" maxlength="64"></label><label>Minimum rating<select name="stars"><option value="0">Any</option><option value="3">3+</option><option value="4">4+</option><option value="5">5</option></select></label><details><summary>Search by distance</summary><p>Enter a centre point and radius. These numbers stay on this device. Checks up to 100 matching profiles with public map pins.</p><label>Latitude<input type="number" step="any" min="-90" max="90" name="lat"></label><label>Longitude<input type="number" step="any" min="-180" max="180" name="lon"></label><label>Radius (km)<input type="number" min="0.1" max="500" step="any" name="km"></label></details><button class="secondary">Search</button></form><section role="status" id="results"></section>');
- const search=$('#salonSearch'),results=$('#results');
+ const search=$('#salonSearch'),results=$('#results'),searchRevision=drawerRevision;
  const pinned=s=>Number.isFinite(s.latitude)&&Math.abs(s.latitude)<=90&&Number.isFinite(s.longitude)&&Math.abs(s.longitude)<=180;
  function distanceKm(lat,lon,s){
   const rad=Math.PI/180;
@@ -3073,7 +3124,7 @@ if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalTo
   if(!nearby.matches){
    const matches=new Map();
    for(let n=0;n<10;n++){
-    if(!search.isConnected)throw Error();
+    if(!search.isConnected||drawerRevision!==searchRevision)throw Error();
     const batch=await fetchPage(n);
     for(const s of batch.slice(0,10)){
      if(!pinned(s))continue;

@@ -103,7 +103,9 @@ test('directory radius keeps coordinates local, recovers from failure and orders
   const row=i=>({name:'Salon '+i,public_slug:'s'+i,latitude:48,longitude:16+(11-i)/1000,reviews:[],city:'Test'});
   await route.fulfill({headers,json:p.page?[row(10),{...row(11),latitude:null}]:Array.from({length:11},(_,i)=>row(i))});
  });
- await page.goto('/?view=directory');
+ await page.goto('/');
+ await press(page.locator('.directory-link'),info);
+ await expect(page.locator('#salesEntry')).toBeHidden();
  const search=page.locator('#salonSearch'),out=page.locator('#results');
  await press(search.locator('summary'),info);
  await search.locator('[name=lat]').fill('48');
@@ -122,4 +124,5 @@ test('directory radius keeps coordinates local, recovers from failure and orders
  await expect(out.locator('h3').first()).toHaveText('Salon 10');
  expect(calls.map(x=>x.page)).toEqual([0,0,1]);
  for(const x of calls)expect(Object.keys(x).sort()).toEqual(['city','page','stars','term']);
+ await press(page.locator('.drawer-close'),info);await expect(page.locator('#salesEntry')).toBeVisible();
 });

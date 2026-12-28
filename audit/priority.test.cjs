@@ -168,3 +168,23 @@ test('operator blocks sensitive local prompts before reservation and confines pr
  const oversized=localAnalysis(async()=>Response.json({done:true,response:JSON.stringify({analysis:'Look at costs.',choice:0}),extra:'x'.repeat(17000)}));
  assert.equal((await analyse('inventory',rows,oversized)).source,'rules');
 });
+test('partial credits keep original lines, cumulative VAT and both shares exact under replay',()=>{
+ const {register}=require('../server/test-register.cjs');
+ const business='test_shop',issued='2026-12-28',issuer={name:'Shop',address:'Sample 1'};
+ const invoice={issued,performed:issued,issuer,recipient:issuer,rates:[2000,1000],
+  lines:[{name:'A',count:6,unitCents:1,bps:2000},{name:'B',count:3,unitCents:55,bps:1000}]};
+ const r=register(business),charge={business,invoice,kind:'balance',key:'sim_a',commissionBps:3500,assistantBps:4000};
+ const first=r.post(charge);assert.deepEqual(first.document.commission,{primary:36,assistant:24});
+ assert.throws(()=>r.post({...charge,assistantBps:0}));
+ const credit={business,issued,kind:'refund',reference:'sim_a',key:'sim_b',quantities:[1,0]};
+ for(const quantities of [[0,0],[1],[7,0],[-1,1],[1.5,0],[null,1]])assert.throws(()=>r.post({...credit,quantities}));
+ const one=r.post(credit);assert.equal(one.document.totals[0].tax,0);
+ assert.throws(()=>r.post({...credit,key:'sim_c',quantities:[6,0]}));
+ for(let i=1;i<6;i++)r.post({...credit,key:'sim_part'+i});
+ assert.equal(r.reconcile(business,[]).tax,15);
+ assert.deepEqual(r.post(credit),one);
+ assert.throws(()=>r.post({...credit,key:'sim_d',assistantBps:10}));
+ r.post({...credit,key:'sim_d',quantities:[0,3]});
+ const end=r.reconcile(business,[]);
+ assert.equal(end.gross,0);assert.equal(end.tax,0);assert.deepEqual(end.commission,{primary:0,assistant:0});
+});

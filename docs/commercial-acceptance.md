@@ -30,7 +30,7 @@ Official pages reviewed on 28 December for calendar and rota changes (T), online
 | T | Discover salons and start checkout | ?view=directory, city, name, category, displayed rating on paged profiles, local radius over first 100 profiles | indexed geographic query |
 | F | Redeem service packages and member units | benefit and redemption, optimistic versions | auto-renewal, shared plans |
 | F | Issue points and gift credit | automatic visit points and owner-issued balances | settlement |
-| B | Effective-dated commission and performance | 30-day completed value and share rules | payroll, refund adjustments |
+| B | Effective-dated commission and performance | 30-day completed value, share rules and offline two-party adjustments | durable payroll and refund adjustments |
 | N | Track vendors, SKU and fractional materials | owner_supply, plan receipts and consumption | cross-site cost reconciliation |
 | N | Receive partial orders, return or waste a lot | salon_desk stock movements | reconcile with external invoices |
 | N | Count stock and exclude expired lots | lot_change, inventory drawer and close_count | independent audit |
@@ -38,7 +38,7 @@ Official pages reviewed on 28 December for calendar and rota changes (T), online
 | N | Forecast replenishment | target, usage and supplier days | seasonality |
 | B | Simulate deposit, no-show and refund | sandbox_sale, test-register | no card or bank operations |
 | N | Change plan, decline, settle, cancel, resume | owner_sandbox, revision tests | proration, external lifecycle |
-| B | Prepare invoices, returns and CSV | synthetic EUR events, offline register with signed reconciliation and full credits | integrate with fiscal provider |
+| B | Prepare invoices, returns and CSV | synthetic EUR events, offline register with signed-amount reconciliation and partial tax credits, Owner test statement window | integrate with fiscal provider |
 | N | Compare prior aggregate answers | history, owner-priority and local model adapter | actual model evaluation |
 | N | Require approval before business actions | decision log and simulation-only campaign approval | audited automatic execution |
 | N | Deny cross-salon data access and prove recovery | isolated owner, migrations.py and recovery.py | full infra rehearsal on identical candidate |
@@ -75,3 +75,9 @@ Step 15 adds commercial_ops for owners plus anonymous find_salons, find_openings
 Step 16 follows 15. Pin product/extensions.sha256, test portal_admin (owner), portal_guest (anonymous or authenticated with booking capability), private portal_pass, moderation_log and maintenance. No new scheduler needed for enforcement. Expired passes are rejected by database time and replaced on issue. Purge expired rows via a privileged retention job before production. A/B counts use current eligible simulated recipients. Never use as delivery evidence. Keep the existing ops schedulers separate and off. Verify identity before sharing a balance code in person. No financial mutation via the guest capability.
 
 Keep provider credentials outside the public bundle. Server providerChecks(env) is offline and returns only labels. For a synthetic preflight only, NELA_SMTP_CHECK=synthetic expects SMTP_HOST=smtp-relay.brevo.com, SMTP_PORT=587, SMTP_TLS=starttls-required, SMTP_LOGIN, SMTP_KEY and SMTP_FROM. Never install SMTP credentials on the app frontend. Configure Auth separately only on approval. The isolated ops mail_test.py exercises loopback TLS and fake credentials. See https://help.brevo.com/hc/en-us/articles/360001005870-SMTP-relay . CF_ACCOUNT and CF_AI_TOKEN are server-only. Leave CF_FREE_FIXTURE, NELA_MODEL and NELA_LOCAL_CHAT unset. Only a fixed synthetic payload is allowed with fixture policy, NELA_MODEL=fixture and CF_FREE_FIXTURE=yes. Run node --test audit/priority.test.cjs for the four-topic, 24-case deterministic output contract. This does not evaluate real model accuracy.
+
+## Accounting fixture contract
+
+The Owner test POS compares at most 200 visible EUR entries by document number and signed gross cents. Paste only synthetic rows, one TEST reference and integer cents per line separated by a semicolon. Duplicate IDs invalidate a statement. A visible match establishes neither completeness nor settlement. Refund forms show the outstanding amount from visible rows. SQL still enforces the full booking revision and refund ceiling.
+
+In server/test-register.cjs register.post accepts quantities indexed by original line for a partial credit. Omitting quantities requests the entire original, so specify the remaining units after any partial credit. Each credit preserves the charge rates and calculates the difference of cumulative rounded tax per group. Commission is an optional synthetic gross-based pool in basis points. The assistant gets the rounded share, the primary gets the balance. Adjustments compare the remaining pool before and after each credit. These conventions need merchant approval and durable integration before payroll. No customer data or provider keys are needed.
