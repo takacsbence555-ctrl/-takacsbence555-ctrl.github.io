@@ -2742,17 +2742,21 @@ async function customerHistory(key){
  const end=()=>{
   if(!key)return;
   void call({op:'logout'}).catch(()=>{});
+  window.removeEventListener('pagehide',end);
   key=null;box.replaceChildren();status.textContent='Session closed.';clearTimeout(timer);
   if(revision===drawerRevision)closeDrawer();
  };
  const timer=setTimeout(end,600000);
+ window.addEventListener('pagehide',end,{once:true});
  $('#endHistory').onclick=end;
  box.endSession=end;
+ let historyPage=0;
  async function page(cursor={}){
+  const request=++historyPage;
   status.textContent='Loading…';
   try{
    const {rows,credits}=await call({op:'history',...cursor});
-   if(!current())return;
+   if(!current()||request!==historyPage)return;
    box.replaceChildren();status.textContent=rows.length?'':'No appointments.';
    for(const row of rows.slice(0,20)){
     const article=document.createElement('article');
@@ -2783,7 +2787,7 @@ async function customerHistory(key){
    if(cursor.last){
     const latest=document.createElement('button');latest.textContent='Latest appointments';latest.onclick=()=>page();box.append(latest);
    }
-  }catch{if(current())status.textContent='History unavailable. Verify access again.';}
+  }catch{if(current()&&request===historyPage){box.replaceChildren();status.textContent='History unavailable. Verify access again.';}}
  }
  await page();
 }
@@ -2799,7 +2803,9 @@ function benefitPortal(parent,token,completed){
   try{
    if(op==='open'){
     const revision=drawerRevision,key=await supabaseRpc('customer_access',{p:{op,token,code}});
-    if(revision===drawerRevision&&typeof key==='string')await customerHistory(key);
+    if(typeof key!=='string'||!key)throw Error();
+    if(revision===drawerRevision&&form.isConnected)await customerHistory(key);
+    else void supabaseRpc('customer_access',{p:{op:'logout',key}}).catch(()=>{});
     return;
    }
    const result=await supabaseRpc('portal_guest',{p_token:token,p:op==='appeal'?{op}:{op,code}});
@@ -3207,6 +3213,7 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
   const fetchPage=n=>supabaseRpc('find_salons',{p:{...query,page:n}});
   if(!nearby)return fetchPage(page);
   if(nearby.shared){
+   if(!search.elements.sharePin.checked)throw Error();
    const {lat,lon,km}=nearby;
    return supabaseRpc('find_nearby',{p:{...query,page,lat,lon,km}});
   }
@@ -3227,6 +3234,44 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
   }
   return nearby.matches.slice(page*10,page*10+11);
  }
+ // Local north-up azimuthal plot. No external tile request or device location.
+ function pinMap(rows){
+  if(!nearby||!rows.length)return '';
+  const rad=Math.PI/180,y=nearby.lat*rad;
+  const marks=rows.map((r,i)=>{
+   if(!pinned(r)||!Number.isFinite(r.km))return '';
+   const lat=r.latitude*rad,delta=(r.longitude-nearby.lon)*rad;
+   const bearing=Math.atan2(Math.sin(delta)*Math.cos(lat),Math.cos(y)*Math.sin(lat)-Math.sin(y)*Math.cos(lat)*Math.cos(delta));
+   const range=110*Math.min(1,r.km/nearby.km);
+   return '<g transform="translate('+(145+range*Math.sin(bearing))+' '+(145-range*Math.cos(bearing))+')"><circle r="10" fill="currentColor"/><text y="4" fill="white" stroke="black" stroke-width="0.5">'+(i+1)+'</text></g>';
+  }).join('');
+  return '<details class="pinMap"><summary>Pin map · '+nearby.km+' km</summary><svg role="img" aria-label="North up. Numbers correspond to results below." viewBox="0 0 290 290" text-anchor="middle" fill="currentColor"><text x="145" y="16">N</text><g stroke="currentColor" fill="none" opacity=".55"><circle cx="145" cy="145" r="110"/><circle cx="145" cy="145" r="55"/><path d="M25 145H265M145 35V255"/></g>'+marks+'</svg><p>Centre is your search point. Pins can overlap. Use the numbered results for details.</p></details>';
+ }
+ async function compareTimes(form,profiles){
+  const button=form.querySelector('button'),status=form.querySelector('output'),day=form.elements.day.value;
+  const jobs=Array.from(results.querySelectorAll('form[data-profile]'));
+  if(button.disabled)return;
+  let stale=false;
+  const current=()=>!stale&&form.isConnected&&drawerRevision===searchRevision&&form.elements.day.value===day;
+  const summary=Array(jobs.length);
+  button.disabled=true;status.textContent='Checking…';
+  let cursor=0;
+  async function worker(){
+   while(current()&&cursor<jobs.length){
+    const n=cursor++,job=jobs[n],salon=profiles[job.dataset.profile],service=job.elements.service;
+    const label=salon.name+' · '+service.selectedOptions[0].textContent;
+    try{
+     const slots=await supabaseRpc('find_openings',{p_slug:salon.public_slug,p_day:day,p_service:service.value});
+     summary[n]=label+' · '+(slots.length?salon.timezone+' · '+slots[0].slot+' · '+slots[0].professional:'No openings');
+    }catch{summary[n]=label+' · Unavailable';}
+   }
+  }
+  results.oninput=()=>{stale=true;status.textContent='';};
+  try{
+   await Promise.all([worker(),worker()]);
+   if(current()&&!stale)status.textContent=summary.join('\n');
+  }finally{button.disabled=false;}
+ }
  async function renderPage(page){
   if(loading)return;loading=true;search.querySelector('button').disabled=true;
   results.textContent='Searching…';results.setAttribute('aria-busy','true');
@@ -3235,16 +3280,19 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
    pageIndex=page;
    const safe=escLive;
    const rating=s=>s.reviews.length?(s.reviews.reduce((n,r)=>n+Number(r.stars),0)/s.reviews.length).toFixed(1):'–';
-   results.innerHTML=(truncated?'<p>Only the first 100 profiles checked. Narrow your search.</p>':'')+(rows.map((s,i)=>{
+   const compare=rows.filter(s=>s.services?.length).length>1?'<form id="compareTimes"><label>Compare selected services on this page · each salon’s local business day<input type="date" name="day" required></label><button class="secondary">Compare first openings</button><output></output></form>':'';
+   results.oninput=null;
+   results.innerHTML=pinMap(rows)+compare+(truncated?'<p>Only the first 100 profiles checked. Narrow your search.</p>':'')+(rows.map((s,i)=>{
     const coords=pinned(s);
     const geo=coords?(nearby?s.km.toFixed(1)+' km · ':'')+'<a rel="noopener noreferrer" target="_blank" href="https://www.openstreetmap.org/?mlat='+s.latitude+'&amp;mlon='+s.longitude+'#map=17/'+s.latitude+'/'+s.longitude+'">Map · '+safe(s.name)+'</a>':'';
-    return '<article><h3>'+safe(s.name)+'</h3><p>'+safe(s.city)+' · '+safe(s.business_type||'')+' · '+rating(s)+'/5</p><p>'+safe(s.bio||'')+'</p>'+geo+
+    return '<article>'+(nearby?'<small>Pin '+(i+1)+'</small>':'')+'<h3>'+safe(s.name)+'</h3><p>'+safe(s.city)+' · '+safe(s.business_type||'')+' · '+rating(s)+'/5</p><p>'+safe(s.bio||'')+'</p>'+geo+
     (s.services?.length?'<form data-profile="'+i+'"><label>Service<select name="service">'+s.services.map(v=>'<option value="'+safe(v.slug)+'">'+safe(v.name)+' · '+v.minutes+' min · '+safe(s.currency)+' '+(v.cents/100).toFixed(2)+'</option>').join('')+'</select></label><label>Day<input type="date" name="day" required></label><button class="secondary">Find times</button><output></output></form>':'')+
     s.reviews.map(r=>'<p>'+safe(r.stars)+'/5 · '+safe(r.note)+'</p>'+(r.reply?'<p>Salon · '+safe(r.reply)+'</p>':'')+(r.id?'<button class="secondary" data-report="'+safe(r.id)+'">Report review</button>':'')).join('')+
     '<p><a href="?view=booking&amp;salon='+encodeURIComponent(s.public_slug)+'">Book at '+safe(s.name)+'</a></p></article>';
    }).join('')||'No listed salons.')+(pageIndex?'<button data-page="-1">Previous page</button>':'')+(records.length>10?'<button data-page="1">Next page</button>':'');
    results.onsubmit=async e=>{
-    e.preventDefault();const f=e.target,s=rows[f.dataset.profile],button=f.querySelector('button'),out=f.querySelector('output');button.disabled=true;
+    e.preventDefault();if(e.target.id==='compareTimes')return compareTimes(e.target,rows);
+    const f=e.target,s=rows[f.dataset.profile],button=f.querySelector('button'),out=f.querySelector('output');button.disabled=true;
     try{
      const day=f.elements.day.value,service=f.elements.service.value;out.textContent='Checking…';f.oninput=()=>{out.textContent='';};
      const slots=await supabaseRpc('find_openings',{p_slug:s.public_slug,p_day:day,p_service:service});

@@ -96,3 +96,6 @@ In server/test-register.cjs register.post accepts quantities indexed by original
 
 ## Marketplace distance acceptance · step 19
 Default device-only distance scan retains its 100-profile ceiling. Explicit sharing invokes find_nearby with a bounded radius (0.1–500 km), indexed candidate boxes including the date line, exact spherical filtering and distance/name/id order. Ten displayed rows plus lookahead. Test synthetic hidden and expired profiles, poles, date line and page 11 in audit/isolated/product.sql. No provider tiles or geocoding. Still require real query-plan and latency measurements under concurrency. No parity claim.
+
+## Local pin map and comparison
+North-up distance diagram for up to ten visible results. No tile service or geocoding. Overlapping pins remain identifiable in the numbered list. Compare selected services for the same business calendar date across visible profiles that have services. At most two calls in flight per comparison. Invalidate output on edits. Keep provider errors separate from empty results. This is not global filtering by a common instant. Next test DST date boundaries, different location days and heavy concurrent demand.

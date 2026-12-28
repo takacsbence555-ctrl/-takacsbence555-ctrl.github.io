@@ -199,6 +199,24 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   x.w.closeDrawer();assert(!x.q('#salesEntry').classList.contains('hidden'));
   x.w.close();
  });
+ await test('comparison limits parallelism, keeps failures separate and discards stale days',async()=>{
+  const x=setup('https://kavelyq.test/?view=directory');await settle();
+  const shops=Array.from({length:5},(_,i)=>({name:'Salon '+i,public_slug:'s'+i,timezone:'Europe/Vienna',currency:'EUR',reviews:[],services:[{name:'Cut',minutes:30,cents:1000,slug:'cut'}]}));
+  let active=0,peak=0,total=0;
+  x.w.fetch=async(u,o)=>{
+   if(u.endsWith('/find_salons'))return {ok:true,text:async()=>JSON.stringify(shops)};
+   const p=JSON.parse(o.body);total++;peak=Math.max(peak,++active);
+   await new Promise(r=>setTimeout(r,2));active--;
+   return {ok:p.p_slug!=='s1',text:async()=>JSON.stringify(p.p_slug==='s2'?[]:[{slot:'11:00',professional:'<img>'}])};
+  };
+  x.q('#salonSearch').requestSubmit();await settle();
+  const f=x.q('#compareTimes'),out=f.querySelector('output');
+  f.elements.day.value='2030-01-02';f.requestSubmit();await settle();await settle();
+  assert.equal(peak,2);assert.equal(total,5);assert(!out.querySelector('img'));
+  assert.match(out.textContent,/11:00 <img>[\s\S]*Unavailable[\s\S]*No openings/);
+  f.requestSubmit();f.elements.day.value='2030-01-03';f.elements.day.dispatchEvent(new x.w.Event('input',{bubbles:true}));await settle();
+  assert.equal(out.textContent,'');assert.equal(total,7);x.w.close();
+ });
  await test('directory search escapes salon and review fields, keeps the slug in one parameter',async()=>{
   const x=setup('https://kavelyq.test/?view=directory');await settle();
   x.w.fetch=async()=>({ok:true,status:200,text:async()=>JSON.stringify([{name:'<b>QA</b>',city:'City',public_slug:'qa&admin=true',reviews:[{stars:5,note:'<img src=x>'}]}])});
@@ -286,7 +304,11 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   x.q('#historyRows form').requestSubmit();await settle();
   assert.match(x.q('#historyRows output').textContent,/Awaiting/);
   x.w.closeDrawer();assert.deepEqual(calls,['stop','history','request','logout']);
-  assert(!x.q('#historyRows').textContent);x.w.close();
+  assert(!x.q('#historyRows').textContent);
+  await x.w.customerHistory('session2');
+  x.w.dispatchEvent(new x.w.Event('pagehide'));
+  assert(!x.q('#historyRows').textContent);
+  assert.deepEqual(calls.slice(-2),['history','logout']);x.w.close();
  });
  await test('guest balance pass is cleared, failure permits retry, appeals never submit a pass',async()=>{
   const x=setup(undefined,true);await settle();

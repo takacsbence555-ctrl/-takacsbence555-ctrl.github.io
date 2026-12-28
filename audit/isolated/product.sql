@@ -335,6 +335,16 @@ begin
  assert (select balance from kavelyq_private.benefit where id=(chosen#>>'{}')::uuid)=45;
  perform public.customer_access(jsonb_build_object('op','logout','key',cap));
  begin perform public.customer_access(jsonb_build_object('op','history','key',cap));raise exception 'logged out';exception when raise_exception then assert sqlerrm='DENIED';end;
+ -- Force expiry without waiting and check that revocation is immediate after an identity change.
+ cap:=(public.portal_admin(jsonb_build_object('op','pass','id',cust))#>>'{}')::uuid;
+ cap:=(public.customer_access(jsonb_build_object('op','open','token',tok,'code',cap))#>>'{}')::uuid;
+ update kavelyq_private.customer_link set expires=clock_timestamp()-interval '1 second' where customer=cust and purpose='history';
+ begin perform public.customer_access(jsonb_build_object('op','history','key',cap));raise exception 'expired history';exception when raise_exception then assert sqlerrm='DENIED';end;
+ cap:=(public.portal_admin(jsonb_build_object('op','pass','id',cust))#>>'{}')::uuid;
+ cap:=(public.customer_access(jsonb_build_object('op','open','token',tok,'code',cap))#>>'{}')::uuid;
+ update public.customers set email='new-inbox@example.invalid' where id=cust;
+ assert not exists(select from kavelyq_private.customer_link where customer=cust);
+ begin perform public.customer_access(jsonb_build_object('op','history','key',cap));raise exception 'old identity';exception when raise_exception then assert sqlerrm='DENIED';end;
  update public.customers set marketing_consent=true where id=cust;
  cap:=(public.customer_desk(jsonb_build_object('op','stop_link','id',cust))#>>'{}')::uuid;
  execute 'set local role anon';

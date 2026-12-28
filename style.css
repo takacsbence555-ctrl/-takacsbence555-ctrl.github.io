@@ -4222,3 +4222,7 @@ button {
 #testStatement{box-sizing:border-box;width:100%;min-height:96px;font-size:16px}
 #historyRows article{display:grid;gap:12px;padding:16px 0;overflow-wrap:anywhere;border-block-end:1px solid #999}
 #historyRows :is(input,select,button){box-sizing:border-box;display:block;width:100%;min-height:44px;font-size:16px;max-width:100%}
+#results .pinMap svg{display:block;width:100%;max-width:380px;margin:auto;font-size:13px;font-weight:700}
+#results .pinMap summary{cursor:pointer;padding:14px 0}
+#compareTimes output{display:block;white-space:pre-line;overflow-wrap:anywhere;line-height:1.75}
+#salonSearch input[name=sharePin]{width:22px;vertical-align:middle}

@@ -117,6 +117,10 @@ test('directory radius keeps coordinates local, recovers from failure and orders
  await press(search.locator('button'),info);
  await expect(out.locator('h3').first()).toHaveText('Salon 10');
  await expect(out.locator('article')).toHaveCount(10);
+ await press(out.locator('.pinMap summary'),info);
+ await expect(out.locator('svg[role=img]')).toBeVisible();
+ await expect(out.locator('svg g[transform]')).toHaveCount(10);
+ await press(out.locator('.pinMap summary'),info);
  await expect(out.locator('a').first()).toHaveAttribute('rel','noopener noreferrer');
  await press(out.locator('[data-page="1"]'),info);
  await expect(out.locator('h3')).toHaveText('Salon 0');
