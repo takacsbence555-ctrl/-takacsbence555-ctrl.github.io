@@ -17,7 +17,7 @@ function mock(opts={}){
   if(u.host==='hc-ping.com'){a.equal(config.body,'');a.equal(config.headers,undefined);return new Response('OK')}
   if(url===APP_ORIGIN+'/')return new Response('data-invite-only',{headers:opts.bad?{}:{'Cache-Control':'no-store','Content-Security-Policy':"frame-ancestors 'none'",'X-Robots-Tag':'noindex','Referrer-Policy':'no-referrer'}});
   a.equal(u.origin,env.SUPABASE_URL);
-  const data={nela_ops_status:{health:opts.health??good,lanes:Array(4).fill({failures:0}),dead_email:0},nela_dispatch_slot:opts.slot??true,claim_due_email_notifications:[]};
+  const data={nela_ops_status:{health:opts.health??good,brevo_overdue:false,lanes:Array(4).fill({failures:0}),dead_email:0},nela_dispatch_slot:opts.slot??true,claim_due_email_notifications:[]};
   if(opts.deny===name)return new Response(null,{status:403});
   a.ok(name in data);return Response.json(data[name]);
  }

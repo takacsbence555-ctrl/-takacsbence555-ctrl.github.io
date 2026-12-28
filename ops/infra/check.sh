@@ -7,7 +7,7 @@ python3 -B ops/infra/check_ci.py
 python3 -B ops/infra/mail_test.py
 (cd ops/infra && python3 -B -m unittest test_vault test_archive)
 node ops/infra/evidence.test.cjs
-node --test ops/infra/controls.test.mjs audit/{priority,notifications,notification-runtime,product-runtime}.test.cjs
+node --test ops/infra/inbox.test.mjs ops/infra/controls.test.mjs audit/{priority,notifications,notification-runtime,product-runtime}.test.cjs
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 python3 -B ops/infra/split.py "$tmp/sites"
@@ -18,3 +18,4 @@ for fn in "$tmp"/sites/*/ops/infra/functions/*.mjs; do node "$fn"; done
 (cd "$tmp/sites/app" && PILOT_TERMS=https://pilot.example.org/terms PILOT_PRIVACY=https://pilot.example.org/privacy PILOT_IMPRINT=https://pilot.example.org/imprint PILOT_SUPPORT=https://pilot.example.org/support node audit/netlify-stage.cjs && test "$(ls -A pilot-dist |wc -l)" = 6 && node --check pilot-dist/app.js)
 echo 'PASS isolated site packages and offline pilot build'
 node ops/infra/package_test.mjs "$tmp/sites"
+node ops/infra/preview.mjs "$tmp/sites/app/pilot-dist" --test

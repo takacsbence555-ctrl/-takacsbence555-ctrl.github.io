@@ -11,7 +11,7 @@ def sql(stmt):
     try:
         return db(['psql','-X','-qAt','-U','postgres','-d',name,'-v','ON_ERROR_STOP=1'],input=stmt.encode()).decode().strip()
     except subprocess.CalledProcessError as e:
-        print(e.stderr.decode()[:400])
+        print("Isolated SQL check failed. Raw database error withheld.")
         raise
 db(['createdb','-U','postgres',name])
 try:
@@ -101,5 +101,17 @@ try:
         results=list(pool.map(lambda _:sql("select kavelyq_private.infra_take('race',1,86400)"),range(128)))
     assert results.count('t')==1 and results.count('f')==127
     print('PASS 128 claims / one winner, two tenants, 200 synthetic contacts, 50 consented, isolated retention and AI budget')
+    stamp=sql("select floor(extract(epoch from now()))::bigint")
+    attempt=f"set role service_role;select public.nela_brevo_event(repeat('b',64),'delivered',{stamp})"
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        results=list(pool.map(lambda _:sql(attempt),range(160)))
+    assert results.count('t')==1 and results.count('f')==159
+    assert sql("select count(*) from kavelyq_private.brevo_inbox")=='1'
+    assert sql("select count(*) from pg_proc where pronamespace='public'::regnamespace and left(proname,5)='nela_' and has_function_privilege('anon',oid,'execute')")=='0'
+    assert sql("select count(*) from pg_proc where pronamespace='public'::regnamespace and left(proname,5)='nela_' and proname<>'nela_fixture_slot' and has_function_privilege('authenticated',oid,'execute')")=='0'
+    assert sql("""insert into kavelyq_private.brevo_inbox(ref,kind,stamp)
+        select lpad(to_hex(n),64,'0'),'request',1 from generate_series(1,10000) n;
+        select public.nela_ops_status()->>'brevo_pending'""")=='10001'
+    print('PASS 160 concurrent webhook attempts, one entry, 10001 synthetic ledger rows, ops role isolation')
 finally:
     db(['dropdb','-U','postgres',name])

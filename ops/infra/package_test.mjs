@@ -17,7 +17,7 @@ globalThis.fetch=async (url,opt)=>{
  if(url.startsWith('https://hc-ping.com/')&&opt.body==='')return new Response('OK');
  if(!url.startsWith(p+'/rest/v1/rpc/'))throw Error('offline');
  const method=url.split('/').pop();
- if(method==='nela_ops_status')return Response.json({health:{isolation:true,stale:false,unacknowledged:false},lanes:Array(4).fill({failures:0}),dead_email:0});
+ if(method==='nela_ops_status')return Response.json({health:{isolation:true,stale:false,unacknowledged:false},brevo_overdue:false,lanes:Array(4).fill({failures:0}),dead_email:0});
  assert.ok(['nela_offers','nela_campaigns','nela_retention','nela_renewals'].includes(method));return Response.json(true);
 };
 const req=new Request(app+'/api/owner-priority',{method:'POST'});
@@ -26,6 +26,7 @@ process.env.SUPABASE_SERVICE_ROLE_KEY='s'.repeat(48);
 assert.equal((await owner(req,ctx)).status,503);
 Object.assign(process.env,{SITE_NAME:'sandbox-ops',URL:ops});
 assert.equal((await (await entry('ops','webhook'))(new Request(ops+'/api/resend-webhook'),ctx)).status,503);
+assert.equal((await (await entry('ops','brevo'))(new Request(ops+'/api/brevo-events'),ctx)).status,503);
 assert.equal((await (await entry('ops','dispatch'))(null,ctx)).status,204);
 for(let n of ['offers','campaigns','retention','renewals','health']){
  let f=await entry('ops',n);
@@ -34,7 +35,7 @@ for(let n of ['offers','campaigns','retention','renewals','health']){
  assert.equal((await f(null,ctx)).status,204);
 }
 assert.equal(calls,11);
-console.log('PASS built headers, UI, owner gate and seven ops entrypoints, 11 mock calls. No network.');
+console.log('PASS built headers, UI, owner gate and eight ops entrypoints, 11 mock calls. No network.');
 for(const file of ['index.html','app.js','style.css','product-core.js','multi-industry-preview.js','_headers']){
  const data=readFileSync(root+'/app/pilot-dist/'+file,'utf8');
  assert.ok(!/-----BEGIN [A-Z ]*PRIVATE KEY-----|AGE-SECRET-KEY-|sb_secret_|xkeysib-|gh[pousr]_[a-zA-Z0-9]{30,}|SUPABASE_SERVICE_ROLE_KEY|CF_AI_TOKEN|RESEND_API_KEY|SMTP_PASSWORD|whsec_[A-Za-z0-9+/]{20,}/.test(data),"sensitive client material");

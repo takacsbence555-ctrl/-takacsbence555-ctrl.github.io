@@ -38,3 +38,6 @@ RESEND_FROM=
 # NELA_SMTP_CHECK=synthetic SMTP_HOST=smtp-relay.brevo.com SMTP_PORT=587
 # SMTP_TLS=starttls-required SMTP_LOGIN SMTP_KEY SMTP_FROM (dummy fields only)
 # NELA_LOCAL_CHAT must be absent in hosted functions.
+# OPS only. Keep off. Independent random values at least 32 characters each.
+NELA_BREVO=off
+# BREVO_INGRESS_TOKEN BREVO_EVENT_KEY

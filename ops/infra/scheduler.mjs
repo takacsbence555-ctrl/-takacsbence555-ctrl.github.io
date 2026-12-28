@@ -62,7 +62,7 @@ export async function health(env,net=fetch){
   const report=await rpc(env,call,'nela_ops_status');
   const data=report?.health;
   if(data?.isolation===false)severity='P0';
-  if(!Array.isArray(report?.lanes)||report.lanes.length!==4||report.lanes.some(x=>x.failures!==0)||report.dead_email!==0)stop();
+  if(report?.brevo_overdue!==false||!Array.isArray(report?.lanes)||report.lanes.length!==4||report.lanes.some(x=>x.failures!==0)||report.dead_email!==0)stop();
   if(data?.isolation!==true||data.stale!==false||data.unacknowledged!==false)stop();
   const r=await call(env.APP_ORIGIN+'/',{cache:'no-store'});
   if(r.status!==200||!r.headers.get('cache-control')?.includes('no-store')||

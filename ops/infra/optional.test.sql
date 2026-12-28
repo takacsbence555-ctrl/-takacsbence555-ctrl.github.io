@@ -9,6 +9,15 @@ begin
  assert not has_function_privilege('authenticated','public.nela_health()','execute');
  assert has_function_privilege('service_role','public.nela_health()','execute');
  assert (public.nela_health()->>'isolation')::boolean;
+ assert not has_table_privilege('authenticated','kavelyq_private.brevo_inbox','select,update,insert,delete');
+ assert not has_function_privilege('anon','public.nela_brevo_event(text,text,bigint)','execute');
+ assert not has_function_privilege('authenticated','public.nela_brevo_event(text,text,bigint)','execute');
+ assert has_function_privilege('service_role','public.nela_brevo_event(text,text,bigint)','execute');
+ assert public.nela_brevo_event(repeat('a',64),'delivered',floor(extract(epoch from now()))::bigint);
+ assert not public.nela_brevo_event(repeat('a',64),'delivered',floor(extract(epoch from now()))::bigint);
+ assert (public.nela_ops_status()->>'brevo_pending')::int=1;
+ update kavelyq_private.brevo_inbox set received=now()-interval '25 hours';
+ assert (public.nela_ops_status()->>'brevo_overdue')::boolean;
  assert public.nela_dispatch_slot();
  assert not public.nela_dispatch_slot();
  update kavelyq_private.infra_budget set used=96,slot=slot-1 where scope='dispatch';

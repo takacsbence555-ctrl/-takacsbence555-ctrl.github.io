@@ -166,8 +166,29 @@ grant execute on function public.nela_retention() to service_role;
 create function public.nela_renewals() returns boolean language sql security definer set search_path='' as $$ select kavelyq_private.tick('renewals') $$;
 revoke all on function public.nela_renewals() from public,anon,authenticated;
 grant execute on function public.nela_renewals() to service_role;
+-- Minimal pseudonymous evidence. Never authoritative for delivery, identity or consent.
+create table kavelyq_private.brevo_inbox(
+ ref text not null check(ref ~ '^[0-9a-f]{64}$'),
+ kind text not null check(kind in ('request','deferred','delivered','soft_bounce','hard_bounce','invalid_email','spam','blocked','unsubscribed')),
+ stamp bigint not null, received timestamptz not null default now(), checked timestamptz,
+ primary key(ref,kind,stamp));
+alter table kavelyq_private.brevo_inbox enable row level security;
+revoke all on kavelyq_private.brevo_inbox from public,anon,authenticated;
+create index brevo_pending on kavelyq_private.brevo_inbox(received) where checked is null;
+create function public.nela_brevo_event(p_ref text,p_kind text,p_stamp bigint)
+returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ if p_stamp not between extract(epoch from now())-86400 and extract(epoch from now())+120 then raise exception 'event time';end if;
+ insert into kavelyq_private.brevo_inbox(ref,kind,stamp) values(p_ref,p_kind,p_stamp) on conflict do nothing;
+ return found;
+end $$;
+revoke all on function public.nela_brevo_event(text,text,bigint) from public,anon,authenticated;
+grant execute on function public.nela_brevo_event(text,text,bigint) to service_role;
 create function public.nela_ops_status() returns jsonb language sql security definer set search_path='' as $$
  select jsonb_build_object('health',public.nela_health(),
+ 'snapshot',clock_timestamp(),
+ 'brevo_pending',(select count(*) from kavelyq_private.brevo_inbox where checked is null),
+ 'brevo_overdue',exists(select from kavelyq_private.brevo_inbox where checked is null and received<now()-interval '24 hours'),
  'lanes',(select jsonb_agg(to_jsonb(s) order by task) from kavelyq_private.lane_state s),
  'reviews',(select count(*) from kavelyq_private.renewal_review),
  'dead_email',(select count(*) from public.notification_queue where channel='email' and status='failed' and attempt_count>=5),
