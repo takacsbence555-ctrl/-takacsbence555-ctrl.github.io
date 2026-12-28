@@ -2361,9 +2361,40 @@ async function openGuestBookingManager(){
   void groupControls(token);void guestRights(token,x);const field=$('#guestManageDate');field.value=formatDateTimeLocalInZone(x.starts_at,x.timezone).slice(0,10);field.min=formatDateTimeLocalInZone(new Date().toISOString(),x.timezone).slice(0,10);
  }catch(e){toast("Could not open booking","The management link may no longer be valid.");}
 }
+let slotRequest=0;
 async function loadGuestManageSlots(){
- const token=state.guestManageToken||state.guestBooking?.manageToken,date=$("#guestManageDate")?.value;if(!token||!date)return toast("Choose a date");
- try{const slots=await supabaseRpc("get_public_manage_availability",{p_token:token,p_date:date});const box=$("#guestManageSlots");box.innerHTML=(slots||[]).length?(slots||[]).map(t=>'<button data-manage-time="'+t+'">'+t+'</button>').join(""):'<span class="muted">No available times</span>';$$("[data-manage-time]",box).forEach(b=>b.onclick=async()=>{try{await supabaseRpc("reschedule_public_booking_local",{p_token:token,p_date:date,p_time:b.dataset.manageTime+":00"});if(state.guestBooking?.manageToken===token){state.guestBooking.time=b.dataset.manageTime;state.guestBooking.date=date;}saveDemoState();syncGuestBookingSummary();closeDrawer();toast("Booking rescheduled","Your appointment was updated.");}catch(e){toast("Could not reschedule","That time may no longer be available.");}});}catch(e){toast("Could not load times");}
+ const token=state.guestManageToken||state.guestBooking?.manageToken;
+ const field=$("#guestManageDate"),box=$("#guestManageSlots"),date=field?.value;
+ if(!token||!date||!box)return toast("Choose a date");
+ if(field.disabled||field.hidden)return;
+ const revision=drawerRevision,request=++slotRequest;
+ const current=()=>request===slotRequest&&revision===drawerRevision&&field.isConnected&&!field.hidden&&field.value===date&&token===(state.guestManageToken||state.guestBooking?.manageToken);
+ field.oninput=()=>{slotRequest++;box.replaceChildren();};
+ box.setAttribute('role','status');box.textContent='Checking…';
+ try{
+  const slots=await supabaseRpc("get_public_manage_availability",{p_token:token,p_date:date});
+  if(!current())return;
+  box.replaceChildren();
+  for(const time of slots||[]){
+   if(typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))continue;
+   const button=document.createElement('button');
+   button.type='button';button.textContent=time;button.dataset.manageTime=time;box.append(button);
+   button.onclick=async()=>{
+    if(!current()||field.disabled)return;
+    const controls=[field,...box.querySelectorAll('button'),...document.querySelectorAll('[data-action="guest-self-cancel"],[data-action="guest-load-slots"]')].filter(el=>!el.disabled);
+    controls.forEach(el=>el.disabled=true);
+    try{
+     await supabaseRpc("reschedule_public_booking_local",{p_token:token,p_date:date,p_time:time+":00"});
+     if(state.guestBooking?.manageToken===token){state.guestBooking.time=time;state.guestBooking.date=date;}
+     if(!current())return;
+     saveDemoState();syncGuestBookingSummary();closeDrawer();toast("Booking rescheduled","Your appointment was updated.");
+    }catch{
+     if(current()){box.textContent='Change not confirmed. Refresh the booking before retrying.';toast("Could not reschedule","That time may no longer be available.");}
+    }finally{controls.forEach(el=>el.disabled=false);}
+   };
+  }
+  if(!box.childElementCount)box.textContent='No available times';
+ }catch{if(current())box.textContent='Could not load times';}
 }
 async function cancelGuestBooking(){
  const token=state.guestManageToken||state.guestBooking?.manageToken;if(!token)return;
@@ -3015,20 +3046,58 @@ async function showWaitOffer(token){
  }catch{/* Withdrawal must still work when no offers are installed. */}
 }
 if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalToken&&!state.guestManageToken){
- openDrawer('<h2>Find a salon</h2><form id="salonSearch"><label>City<input name="city" maxlength="64"></label><label>Salon or category<input name="term" maxlength="64"></label><label>Minimum rating<select name="stars"><option value="0">Any</option><option value="3">3+</option><option value="4">4+</option><option value="5">5</option></select></label><button class="secondary">Search</button></form><section role="status" id="results"></section>');
+ openDrawer('<h2>Find a salon</h2><form id="salonSearch"><label>City<input name="city" maxlength="64"></label><label>Salon or category<input name="term" maxlength="64"></label><label>Minimum rating<select name="stars"><option value="0">Any</option><option value="3">3+</option><option value="4">4+</option><option value="5">5</option></select></label><details><summary>Search by distance</summary><p>Enter a centre point and radius. These numbers stay on this device. Checks up to 100 matching profiles with public map pins.</p><label>Latitude<input type="number" step="any" min="-90" max="90" name="lat"></label><label>Longitude<input type="number" step="any" min="-180" max="180" name="lon"></label><label>Radius (km)<input type="number" min="0.1" max="500" step="any" name="km"></label></details><button class="secondary">Search</button></form><section role="status" id="results"></section>');
  const search=$('#salonSearch'),results=$('#results');
- let pageIndex=0,query={},loading=false;
- search.onsubmit=e=>{e.preventDefault();query=Object.fromEntries(new FormData(search));void renderPage(0);};
+ const pinned=s=>Number.isFinite(s.latitude)&&Math.abs(s.latitude)<=90&&Number.isFinite(s.longitude)&&Math.abs(s.longitude)<=180;
+ function distanceKm(lat,lon,s){
+  const rad=Math.PI/180;
+  const h=Math.sin((s.latitude-lat)*rad/2)**2+Math.cos(lat*rad)*Math.cos(s.latitude*rad)*Math.sin((s.longitude-lon)*rad/2)**2;
+  return 12742*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));
+ }
+ let pageIndex=0,query={},loading=false,nearby=null,truncated=false;
+ search.onsubmit=e=>{
+  e.preventDefault();if(loading)return;
+  const {city,term,stars,lat,lon,km}=Object.fromEntries(new FormData(search));
+  query={city,term,stars};nearby=null;truncated=false;
+  if(lat||lon||km){
+   if(!lat||!lon||!km||!pinned({latitude:+lat,longitude:+lon})||!(+km>=0.1&&+km<=500)){
+    results.textContent='Enter both coordinates and a radius from 0.1 to 500 km.';return;
+   }
+   nearby={lat:+lat,lon:+lon,km:+km};
+  }
+  void renderPage(0);
+ };
+ async function directoryPage(page){
+  const fetchPage=n=>supabaseRpc('find_salons',{p:{...query,page:n}});
+  if(!nearby)return fetchPage(page);
+  if(!nearby.matches){
+   const matches=new Map();
+   for(let n=0;n<10;n++){
+    if(!search.isConnected)throw Error();
+    const batch=await fetchPage(n);
+    for(const s of batch.slice(0,10)){
+     if(!pinned(s))continue;
+     const km=distanceKm(nearby.lat,nearby.lon,s);
+     if(km<=nearby.km)matches.set(s.public_slug,{...s,km});
+    }
+    if(batch.length<=10)break;
+    if(n===9)truncated=true;
+   }
+   nearby.matches=[...matches.values()].sort((a,b)=>a.km-b.km);
+  }
+  return nearby.matches.slice(page*10,page*10+11);
+ }
  async function renderPage(page){
   if(loading)return;loading=true;search.querySelector('button').disabled=true;
+  results.textContent='Searching…';results.setAttribute('aria-busy','true');
   try{
-   const records=await supabaseRpc('find_salons',{p:{...query,page}}),rows=records.slice(0,10);
+   const records=await directoryPage(page),rows=records.slice(0,10);
    pageIndex=page;
    const safe=escLive;
    const rating=s=>s.reviews.length?(s.reviews.reduce((n,r)=>n+Number(r.stars),0)/s.reviews.length).toFixed(1):'–';
-   results.innerHTML=(rows.map((s,i)=>{
-    const coords=Number.isFinite(s.latitude)&&Number.isFinite(s.longitude);
-    const geo=coords?'<a rel="noopener noreferrer" target="_blank" href="https://www.openstreetmap.org/?mlat='+s.latitude+'&amp;mlon='+s.longitude+'#map=17/'+s.latitude+'/'+s.longitude+'">Map · '+safe(s.name)+'</a>':'';
+   results.innerHTML=(truncated?'<p>Only the first 100 profiles checked. Narrow your search.</p>':'')+(rows.map((s,i)=>{
+    const coords=pinned(s);
+    const geo=coords?(nearby?s.km.toFixed(1)+' km · ':'')+'<a rel="noopener noreferrer" target="_blank" href="https://www.openstreetmap.org/?mlat='+s.latitude+'&amp;mlon='+s.longitude+'#map=17/'+s.latitude+'/'+s.longitude+'">Map · '+safe(s.name)+'</a>':'';
     return '<article><h3>'+safe(s.name)+'</h3><p>'+safe(s.city)+' · '+safe(s.business_type||'')+' · '+rating(s)+'/5</p><p>'+safe(s.bio||'')+'</p>'+geo+
     (s.services?.length?'<form data-profile="'+i+'"><label>Service<select name="service">'+s.services.map(v=>'<option value="'+safe(v.slug)+'">'+safe(v.name)+' · '+v.minutes+' min · '+safe(s.currency)+' '+(v.cents/100).toFixed(2)+'</option>').join('')+'</select></label><label>Day<input type="date" name="day" required></label><button class="secondary">Find times</button><output></output></form>':'')+
     s.reviews.map(r=>'<p>'+safe(r.stars)+'/5 · '+safe(r.note)+'</p>'+(r.reply?'<p>Salon · '+safe(r.reply)+'</p>':'')+(r.id?'<button class="secondary" data-report="'+safe(r.id)+'">Report review</button>':'')).join('')+
@@ -3037,7 +3106,9 @@ if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalTo
    results.onsubmit=async e=>{
     e.preventDefault();const f=e.target,s=rows[f.dataset.profile],button=f.querySelector('button'),out=f.querySelector('output');button.disabled=true;
     try{
-     const slots=await supabaseRpc('find_openings',{p_slug:s.public_slug,p_day:f.elements.day.value,p_service:f.elements.service.value});
+     const day=f.elements.day.value,service=f.elements.service.value;out.textContent='Checking…';f.oninput=()=>{out.textContent='';};
+     const slots=await supabaseRpc('find_openings',{p_slug:s.public_slug,p_day:day,p_service:service});
+     if(day!==f.elements.day.value||service!==f.elements.service.value)return;
      out.textContent=slots.length?s.timezone+' · '+slots.map(t=>t.slot+' '+t.professional+' '+(t.site||'')+' '+s.currency+' '+(t.cents/100).toFixed(2)).join(' · '):'No openings';
     }catch{out.textContent='Unavailable';}finally{button.disabled=false;}
    };
@@ -3046,7 +3117,7 @@ if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalTo
     if(!button.dataset.report)return;button.disabled=true;
     try{await supabaseRpc('report_review',{p_id:button.dataset.report});button.textContent='Reported';}catch{button.disabled=false;}
    };
-  }catch{results.textContent='Search unavailable.';}finally{loading=false;search.querySelector('button').disabled=false;}
+  }catch{results.textContent='Search unavailable.';}finally{results.setAttribute('aria-busy','false');loading=false;search.querySelector('button').disabled=false;}
  }
 
 }

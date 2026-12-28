@@ -28,6 +28,22 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
  await test('service → professional → all available times',async()=>{t.q('[data-service]').click();t.q('[data-barber]').click();await settle();assert.equal(t.qa('.slot-grid [data-time]').length,3);assert(t.qa('.slot-grid [data-time]').some(b=>b.textContent==='19:00'))});
  await test('date selection is honored, empty day does not jump',async()=>{const b=t.qa('.date-strip button')[2];b.click();await settle();t.q('[data-time="15:30"]').click();assert(t.q('#sumTime').textContent.startsWith(b.dataset.date));});
  await test('valid email reaches booking API and duplicate submit is suppressed',async()=>{t.q('#guestName').value='Audit Guest';t.q('#guestEmail').value='audit@example.invalid';t.q('#bookingPolicyConsent').checked=true;t.w.eval('confirmLiveBooking();confirmLiveBooking();');await settle();assert.equal(t.requests.filter(r=>r.fn==='create_public_booking_local_v2').length,1);assert(!t.q('#bookingSuccess').classList.contains('hidden'))});
+ await test('a late availability response cannot replace a newer date or trigger a stale move',async()=>{
+  await t.w.openGuestBookingManager();await settle();
+  const field=t.q('#guestManageDate'),original=t.w.fetch,pending=[];
+  t.w.fetch=()=>new Promise(resolve=>pending.push(rows=>resolve({ok:true,text:async()=>JSON.stringify(rows)})));
+  try{
+   field.value='2037-01-05';const first=t.w.loadGuestManageSlots();
+   field.value='2037-01-06';field.dispatchEvent(new t.w.Event('input'));
+   const next=t.w.loadGuestManageSlots();
+   pending[1](['12:30','25:00','<b>Bad</b>']);await next;
+   pending[0](['10:00']);await first;
+   const stale=t.q('[data-manage-time]');
+   assert.equal(t.qa('[data-manage-time]').length,1);assert.equal(stale.textContent,'12:30');
+   field.value='2037-01-07';field.dispatchEvent(new t.w.Event('input'));
+   stale.click();assert.equal(t.qa('[data-manage-time]').length,0);assert.equal(pending.length,2);
+  }finally{t.w.fetch=original;t.w.closeDrawer();}
+ });
  await test('manage booking → availability → reschedule',async()=>{t.q('[data-action="manage-guest-booking"]').click();await settle();assert(t.q('#guestManageDate'));t.q('#guestManageDate').value='2026-10-03';await t.w.eval('loadGuestManageSlots()');assert.equal(t.qa('[data-manage-time]').length,2);t.q('[data-manage-time]').click();await settle();assert(t.requests.some(r=>r.fn==='reschedule_public_booking_local'));assert(t.q('#sumTime').textContent.includes('2026-10-03'))});
  await test('manage booking → cancellation',async()=>{await t.w.eval('cancelGuestBooking()');assert(t.requests.some(r=>r.fn==='cancel_public_booking'));assert.equal(t.q('#bookingSuccess h2').textContent,'Booking cancelled.');t.w.applyGuestLanguage();assert.equal(t.q('#bookingSuccess h2').textContent,'Booking cancelled.')});
  await test('invalid inputs never submit',async()=>{const x=setup();await settle();x.q("[data-service]").click();x.q("[data-barber]").click();await settle();x.q("[data-time]").click();x.q('#guestName').value='X';x.q('#guestEmail').value='bad';await x.w.eval('confirmLiveBooking()');assert.equal(x.requests.filter(r=>r.fn.startsWith('create_')).length,0);x.dom.window.close()});
@@ -156,6 +172,22 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   x.q('#guestName').value='Audit Guest';x.q('#guestEmail').value='audit@example.invalid';x.q('#bookingPolicyConsent').checked=true;
   await x.w.confirmLiveBooking();const p=x.requests.find(r=>r.fn==='book_quoted').body;
   assert.equal(p.p_site,'north');assert.equal(p.p_cents,4525);assert(p.p_staff_slug);x.w.close();
+ });
+ await test('radius crosses the date line, excludes distant and unpinned salons and keeps the centre local',async()=>{
+  const x=setup('https://kavelyq.test/?view=directory');await settle();
+  const data=[];
+  x.w.fetch=async(u,o)=>{
+   data.push(JSON.parse(o.body).p);
+   const rows=[-179.99,170,null,179.99].map((longitude,i)=>({name:'Shop '+i,public_slug:'shop'+i,latitude:0,longitude,reviews:[]}));
+   return {ok:true,status:200,text:async()=>JSON.stringify(rows)};
+  };
+  const f=x.q('#salonSearch');
+  f.elements.lat.value='0';f.elements.lon.value='179.99';f.elements.km.value='3';
+  f.requestSubmit();await settle();
+  assert.deepEqual(Object.keys(data[0]).sort(),['city','page','stars','term']);
+  assert.match(x.q('#results').textContent,/Shop 3.*0.0 km.*Shop 0.*2.2 km/);
+  assert.doesNotMatch(x.q('#results').textContent,/Shop [12]/);
+  x.w.close();
  });
  await test('directory search escapes salon and review fields, keeps the slug in one parameter',async()=>{
   const x=setup('https://kavelyq.test/?view=directory');await settle();

@@ -1,10 +1,13 @@
-# NELAVUDARI commercial acceptance, 27 December 2026
+# NELAVUDARI commercial acceptance, 28 December 2026
 
 This register supersedes earlier product scope notes for the release branch only. Evidence targets describe checks to run against a pinned candidate, never proof of live acceptance. T, F and B are comparison lenses, not claims about plans, geographical availability or parity. N denotes a NELAVUDARI requirement.
 
 - T [Treatwell calendar](https://www.treatwell.co.uk/partners/manage-your-calendar/) and [partner platform](https://www.treatwell.co.uk/partners/pricing/)
 - F [Fresha waitlist](https://www.fresha.com/help-center/knowledge-base/calendar/259-set-up-and-manage-your-waitlist) and [benefits](https://www.fresha.com/help-center/knowledge-base/memberships-packages-and-gift-cards/101270-memberships-overview)
 - B [Booksy features](https://biz.booksy.com/features) and [customer outreach](https://biz.booksy.com/en-gb/blog/your-back-to-business-101-checklist)
+
+Official pages reviewed on 28 December for calendar and rota changes (T), online waitlist settings (F), and processing time and review display (B). Test these separately. No parity or regional availability conclusion.
+
 | Lens | Acceptance check | Implementation and evidence target | Outstanding acceptance |
 |---|---|---|---|
 | T | Book a published service at a valid time | guest browser, site_availability, book_at_site | real configured salon |
@@ -16,7 +19,7 @@ This register supersedes earlier product scope notes for the release branch only
 | N | Restrict services and prices by branch | offering, SQL booked cents | external price feeds |
 | N | Exclude room, chair and device overlaps | busy range constraint | dedicated spare in 16, open pool pending |
 | T | Book consecutive services atomically | bundle RPC, 8 parts, owner form 3 | guest cart via visit_options, reserve_visit and manage_visit. Verify real calendar onboarding |
-| F | Add and withdraw a waitlist request | private token and consent | delivery to real device |
+| F | Add and withdraw a waitlist request | private token and consent | online joining policy, delivery to real device |
 | F | Hold first matching cancellation | offer_slot, waitlist_offer, single-use acceptance | outbound notice and continuous scheduler. Rotation runs on private link access |
 | B | Record client activity and consent | CRM journeys and suppression tests | customer account portal |
 | B | Prompt reminders and rebooking | simulation queue, retry tests | external scheduling and receipts |
@@ -24,25 +27,29 @@ This register supersedes earlier product scope notes for the release branch only
 | B | Require approval and suppress revocations | audience trigger, isolated product.sql | delivery remains forbidden |
 | B | Attribute completed value once per visit | campaign_report, 14 days after simulated contact | no causal or net profit inference |
 | B | Moderate one verified-visit review | submit_review and opt-in salon_directory | independent moderation review |
-| T | Discover salons and start checkout | ?view=directory, city, name, category, displayed rating on up to 100 listings | radius search |
+| T | Discover salons and start checkout | ?view=directory, city, name, category, displayed rating on paged profiles, local radius over first 100 profiles | indexed geographic query |
 | F | Redeem service packages and member units | benefit and redemption, optimistic versions | auto-renewal, shared plans |
 | F | Issue points and gift credit | automatic visit points and owner-issued balances | settlement |
-| B | Effective-dated commission and performance | 30-day completed value | payroll, splits and reversals |
+| B | Effective-dated commission and performance | 30-day completed value and share rules | payroll, refund adjustments |
 | N | Track vendors, SKU and fractional materials | owner_supply, plan receipts and consumption | cross-site cost reconciliation |
 | N | Receive partial orders, return or waste a lot | salon_desk stock movements | reconcile with external invoices |
-| N | Count stock and exclude expired lots | lot_change, inventory drawer | audited stocktake close |
+| N | Count stock and exclude expired lots | lot_change, inventory drawer and close_count | independent audit |
 | N | Compare FIFO and moving cost | lot balances, average, controlled fixture | ledger reconciliation and FX |
 | N | Forecast replenishment | target, usage and supplier days | seasonality |
 | B | Simulate deposit, no-show and refund | sandbox_sale, test-register | no card or bank operations |
 | N | Change plan, decline, settle, cancel, resume | owner_sandbox, revision tests | proration, external lifecycle |
-| B | Prepare invoices, returns and CSV | synthetic EUR events, offline multi-rate draft | integrate with fiscal provider |
+| B | Prepare invoices, returns and CSV | synthetic EUR events, offline register with signed reconciliation and full credits | integrate with fiscal provider |
 | N | Compare prior aggregate answers | history, owner-priority and local model adapter | actual model evaluation |
 | N | Require approval before business actions | decision log and simulation-only campaign approval | audited automatic execution |
 | N | Deny cross-salon data access and prove recovery | isolated owner, migrations.py and recovery.py | full infra rehearsal on identical candidate |
 | F | Stocktake and vendor credits | commercial_ops versioned count and return references | cross-site balance sheet |
 | B | Prepare segmented outreach | stored templates and campaigns | external delivery and variant conversion rates |
 | F | Delegate benefits | logged gift transfers and manual renewals | online changes and authenticated renewals |
-| T | Discover salons | find_salons pages, coordinates, reviews and find_openings | radius, embedded map and cross-salon availability |
+| T | Discover salons | find_salons pages, coordinates, reviews and find_openings | embedded map and cross-salon availability |
+| B | Reuse processing gaps in a long service | consecutive reservations only | processing intervals and overlap tests |
+| T | Change team rota and breaks | site shifts, leave and site supervision | recurring exceptions and substitution |
+| B | Display verified reviews | public ratings and moderated replies | photo rights and independent moderation |
+| N | Restrict model context and responses | local prompt checks, bounded response, 24 synthetic choices plus abuse tests | multilingual adversarial evaluation, no guarantees from keyword checks |
 | N | Assess business proposals | numeric history, forecasts and reversible draft | long-term attribution, live model acceptance |
 | N | Adjust test invoices | linked credit documents and commission shares | payment reconciliation and fiscal validation |
 | F | Guest balances and unsubscribe | private booking plus separate ten-minute one-use customer code | self-service redemption and standalone unsubscribe link |
@@ -53,7 +60,7 @@ This register supersedes earlier product scope notes for the release branch only
 
 ## Release contract
 
-Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql and product/visits.pending.sql followed by product/administration.pending.sql and product/portal.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Infrastructure 6cadb50 targets fifteen steps. Extend its manifest and private table ACL checks to step 16 before promotion. The topic adapter ships inside server/owner-priority.mjs so the infrastructure split allowlist stays unchanged. Keep test-register.cjs out of the public bundle.
+Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql and product/visits.pending.sql followed by product/administration.pending.sql and product/portal.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Infrastructure acd0bd3 includes step 16. All sixteen files passed both manifests at recovery. Re-run the split against the latest release before promotion. The topic adapter ships inside server/owner-priority.mjs so the infrastructure split allowlist stays unchanged. Keep test-register.cjs out of the public bundle.
 
 Before a release, pause writers and schedulers, retain a verified encrypted pre-change snapshot and manifest, rehearse restoring into a separate clean database, compare object counts, ACLs, invitation and tenant guards, and smoke-test both owner and guest roles. On failure keep traffic closed. Restore to a new target and reconcile post-snapshot writes before any authorized switch. Do not drop live tables. Checkpoints 16, 15, 14, 13, 12, 11, 10, 9, 8, 6 and 0 in migrations.py are disposable CMS restores. Run the independent age test on the populated synthetic database.
 
