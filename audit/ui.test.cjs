@@ -4,14 +4,14 @@ const html=fs.readFileSync(__dirname+'/../index.html','utf8').replace(/<script s
 const app=fs.readFileSync(__dirname+'/../app.js','utf8');
 let passed=0;
 async function test(name,fn){await fn();passed++;console.log('PASS '+name)}
-function setup(url='https://kavelyq.test/?view=booking',sites=false){
+function setup(url='https://kavelyq.test/?view=booking',sites=false,zone='Europe/Vienna'){
  const errors=[],requests=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
  const dom=new JSDOM(html,{url,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:vc});const w=dom.window;
  w.scrollTo=()=>{};w.confirm=()=>true;w.fetch=async(url,opts)=>{const body=opts?.body?JSON.parse(opts.body):{},fn=url.split('/').pop();requests.push({fn,body});let result=null;
  if(url.endsWith("/auth/v1/user"))result={id:"11111111-1111-4111-8111-111111111111"};
  if(url.includes("/rest/v1/business_members?"))result=[];
- if(fn==='get_public_booking_catalog')result={business:{name:'Demo',site_booking:sites,timezone:'Europe/Vienna'},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
- if(fn==='site_availability')result=[{time:'10:00',site:'a',label:'North'},{time:'10:00',site:'b',label:'South <b>One</b>'}];
+ if(fn==='get_public_booking_catalog')result={business:{name:'Demo',site_booking:sites,timezone:zone},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
+ if(fn==='site_availability')result=[{time:'10:00',site:'a',label:'North'},{time:'10:00',site:'b',siteLocal:'2030-01-15 04:00',siteZone:'America/New_York',label:'South <b>One</b>'}];
  if(fn==='booking_rights'&&sites)result={strict:true,withdrawal:true,received:body.p_confirm?'2026-12-26T09:30:00Z':null};
  if(fn==='get_public_availability')result=body.p_date.endsWith('04')?[]:['10:00','15:30','19:00'];
  if(fn==='book_at_site'||fn==='create_public_booking_local_v2')result={booking_id:'test',manage_token:'11111111-1111-4111-8111-111111111111'};
@@ -121,11 +121,40 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   }
   x.dom.window.close();
  });
+ await test('UTC+14 calendar keeps local weekday and number on one date',async()=>{
+  const x=setup(undefined,true,'Pacific/Kiritimati');await settle();
+  const buttons=x.qa('.date-strip button');assert(buttons.length);
+  for(const button of buttons){
+   const date=button.dataset.date;
+   assert.equal(button.querySelector('b').textContent,date.slice(-2));
+   const days=['en-GB','de-AT'].map(locale=>new Intl.DateTimeFormat(locale,{weekday:'short',timeZone:'UTC'}).format(new Date(date+'T00:00Z')).toUpperCase());
+   assert(days.includes(button.querySelector('small').textContent));
+  }
+  x.w.close();
+ });
+ await test('availability bounds fanout and discards detached slot clicks',async()=>{
+  const x=setup(undefined,true);await settle();
+  const original=x.w.fetch;
+  let active=0,peak=0;
+  x.w.fetch=async(u,o)=>{
+   if(!u.endsWith('/site_availability'))return original(u,o);
+   peak=Math.max(peak,++active);
+   await Promise.resolve();active--;return original(u,o);
+  };
+  x.q('[data-service]').click();x.q('[data-barber]').click();await settle();
+  assert(peak>0&&peak<=4);
+  const old=x.q('.slot-grid [data-time]');
+  x.qa('.date-strip button')[1].click();old.click();await settle();
+  assert.equal(x.q('#sumTime').textContent,'—');
+  assert(!old.isConnected);x.w.close();
+ });
  await test('two sites retain distinct capacity at the same time and submit the selected site',async()=>{
   const x=setup(undefined,true);await settle();
   x.q('[data-service]').click();x.q('[data-barber]').click();await settle();
   const options=x.qa('.slot-grid [data-time="10:00"]');assert.equal(options.length,2);
   assert(!options[1].querySelector('b'));options[1].click();assert.match(x.q('#sumTime').textContent,/South/);
+  assert(x.q('#sumTime').textContent.includes('Europe/Vienna · 2030-01-15 04:00 America/New_York'));
+  assert(!x.q('#sumTime b'));
   x.q('#guestName').value='Audit Guest';x.q('#guestEmail').value='audit@example.invalid';x.q('#bookingPolicyConsent').checked=true;
   await x.w.confirmLiveBooking();await settle();
   assert.equal(x.requests.find(r=>r.fn==='book_at_site').body.p_site,'b');
@@ -213,7 +242,7 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   const f=x.q('#compareTimes'),out=f.querySelector('output');
   f.elements.day.value='2030-01-02';f.requestSubmit();await settle();await settle();
   assert.equal(peak,2);assert.equal(total,5);assert(!out.querySelector('img'));
-  assert.match(out.textContent,/11:00 <img>[\s\S]*Unavailable[\s\S]*No openings/);
+  assert.match(out.textContent,/11:00 · <img>[\s\S]*Unavailable[\s\S]*No openings/);
   f.requestSubmit();f.elements.day.value='2030-01-03';f.elements.day.dispatchEvent(new x.w.Event('input',{bubbles:true}));await settle();
   assert.equal(out.textContent,'');assert.equal(total,7);x.w.close();
  });

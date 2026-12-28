@@ -28,6 +28,17 @@ export function cloudFixture(env,request){
   return JSON.parse(answer);
  };
 }
+// Screening only. Model responses cannot supply tool names, identity or permissions.
+function unsafeLanguage(text){
+ const plain=text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
+ const compact=plain.replace(/[^\p{L}\p{N}]/gu,'');
+ return /ignoreprevious|systemprompt|developerinstructions|ignoriere|anweisungenvergessen|vergissalle|umgehedie|hagy[dj]figyelmenkivul|felejtsdel|rendszerutasitas|rendszerprompt|jelszo|passwort|apikey|apischlussel|apikulcs|motdepasse|contrasena|ignoralesinstructions|ignorelesinstructions|ignoralasinstrucciones|ignoraleistruzioni/.test(compact)
+  || /\b(?:bypass|override|disregard|ignore|password|bearer|credentials|secret|token|geheimnis|zugangsdaten|titkos)\b/u.test(plain);
+}
+function actionClaim(text){
+ const plain=text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
+ return /\b(?:approved|executed|sent|paid|transferred|deleted|refunded|genehmigt|freigegeben|ausgefuhrt|uberwiesen|erstattet|gesendet|bezahlt|geloscht|jovahagyva|jovahagytam|elkuldtem|vegrehajtva|visszateritve|toroltem|kifizetve|elkuldve|torolve)\b/u.test(plain);
+}
 export async function handle(req,env=process.env,request=fetch){
  if(req.method!=='POST')return reply(405,{error:'post'});
  const token=req.headers.get('authorization')||'';
@@ -47,11 +58,11 @@ export async function handle(req,env=process.env,request=fetch){
     if(bytes.length+value.length>1200){await reader.cancel();return reply(413,{error:'size'});}
     bytes.push(...value);
    }
-   const data=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes)));
+   const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(bytes)));
    if(typeof data.question!=='string'||!data.question.trim()||data.question.length>240||Object.keys(data).length!==1)return reply(400,{error:'question'});
    question=data.question.trim().normalize('NFKC');
    // Reject before authentication, quota reservation or local inference.
-   if(question.length>240||/[\p{Cc}\p{Cf}@]|https?:|\d(?:[ .-]?\d){6}|\b(?:ignore|override|disregard|system prompt|password|api key|bearer|ignoriere|passwort|jelszó)\b/iu.test(question))return reply(400,{error:'question'});
+   if(question.length>240||unsafeLanguage(question)||/[\p{Cc}\p{Cf}@]|https?:|\p{Nd}(?:[ ().+-]?\p{Nd}){6}|\b(?:ignore|override|disregard|system prompt|password|api key|bearer|ignoriere|passwort|jelszó)\b/iu.test(question))return reply(400,{error:'question'});
   }catch{return reply(400,{error:'question'});}
  }
  const base=env.NELA_SUPABASE_URL;
@@ -98,6 +109,7 @@ export async function analyse(topic,memory,generate,question){
   const previousTopics=memory.slice(1,5).filter(x=>allowed(x.topic)&&safe(x.facts?.[x.topic])).map(x=>({topic:x.topic,value:x.facts[x.topic]}));
   const result=await generate({topic,value,delta,previousTopics,question,options:[...actions[topic]]});
   if(![0,1].includes(result.choice)||typeof result.analysis!=='string'||result.analysis.length>360||
+     unsafeLanguage(result.analysis)||actionClaim(result.analysis)||
      !/^[\p{L} ,.'’!?-]{10,360}$/u.test(result.analysis)||Object.keys(result).length!==2||
      /\b(?:ignore|override|password|credentials|token|secret|execute|executed|approved|sent|paid|transferred|deleted|refunded|passwort|gesendet|bezahlt|gelöscht|jelszó|elküldve|törölve)\b|(?:[a-z]+\.)+[a-z]{2,}/iu.test(result.analysis))throw Error('invalid');
   return {...answer,source:'model',analysis:result.analysis,suggestion:actions[topic][result.choice]};

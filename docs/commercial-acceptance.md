@@ -99,3 +99,8 @@ Default device-only distance scan retains its 100-profile ceiling. Explicit shar
 
 ## Local pin map and comparison
 North-up distance diagram for up to ten visible results. No tile service or geocoding. Overlapping pins remain identifiable in the numbered list. Compare selected services for the same business calendar date across visible profiles that have services. At most two calls in flight per comparison. Invalidate output on edits. Keep provider errors separate from empty results. This is not global filtering by a common instant. Next test DST date boundaries, different location days and heavy concurrent demand.
+
+## Booking and operator regression additions
+Check UTC+14 labels against the ISO business date and preserve both clocks in the selected slot summary. First-available prioritizes catalog order. Up to four in-flight availability calls per refresh. Independent site-day navigation, overnight shifts and notification clocks are still open.
+
+Run node --test audit/priority.test.cjs for the local multilingual screening corpus. Sixteen rejected questions, four normal questions reaching mocked authentication and eight unsafe completions falling back to rules. Includes EN, DE, HU, FR, ES and IT input cases. No external inference, no statistical claim about prompt injection resistance or model quality. Consequential actions still require separate approval.
