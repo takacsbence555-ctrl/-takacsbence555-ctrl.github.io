@@ -22,6 +22,14 @@ begin
  assert jsonb_array_length(public.owner_withdrawals())=1;
  assert public.owner_withdrawals(bk)='[]'::jsonb;
  site:=(public.owner_workspace('{"op":"save","kind":"locations","label":"Synthetic test branch","amount":0,"target":0}')#>>'{}')::uuid;
+ begin perform public.owner_operations(jsonb_build_object('op','site_zone','id',site,'zone','CET','version',1));raise exception 'invalid zone accepted';exception when raise_exception then assert sqlerrm='INVALID_ZONE';end;
+ perform public.owner_operations(jsonb_build_object('op','site_zone','id',site,'zone','America/New_York','version',1));
+ assert public.owner_operations('{}')->'clocks'->>site::text='America/New_York';
+ begin perform public.owner_operations(jsonb_build_object('op','site_zone','id',site,'zone','UTC','version',1));raise exception 'stale';exception when raise_exception then assert sqlerrm='STALE_SITE';end;
+ begin perform public.owner_supply(jsonb_build_object('op','weekly','id',site,'staff',st,'weeks',2,'start','2037-03-01T02:30','end','2037-03-01T04:30'));raise exception 'bad recurrence';exception when raise_exception then assert sqlerrm='INVALID_OR_AMBIGUOUS_LOCAL_TIME';end;
+ assert not exists(select from jsonb_array_elements(public.owner_operations('{}')->'shifts') h where h->>'site'=site::text);
+ begin perform public.team_time(jsonb_build_object('op','leave','site',site,'staff',st,'start','2037-11-01T01:30','end','2037-11-01T05:30'));raise exception 'fold';exception when raise_exception then assert sqlerrm='INVALID_OR_AMBIGUOUS_LOCAL_TIME';end;
+ perform public.owner_operations(jsonb_build_object('op','site_zone','id',site,'zone',(public.owner_operations('{}')->>'zone'),'version',2));
  item:=(public.owner_workspace('{"op":"save","kind":"inventory","label":"Synthetic material","amount":4,"target":10}')#>>'{}')::uuid;
  perform public.owner_operations('{"op":"supplier","name":"Synthetic supplier"}');
  select (e->>'id')::uuid into strict v from jsonb_array_elements(public.owner_operations('{}')->'vendors') e where e->>'name'='Synthetic supplier';
@@ -234,7 +242,7 @@ begin
  payload:=jsonb_build_object('salon',business_slug,'day','2037-01-05','parts',jsonb_build_array(jsonb_build_object('service',service_slug,'staff',employee_slug),jsonb_build_object('service',service_slug,'staff','qa-second')));
  execute 'set local role anon';
  select a into strict chosen from jsonb_array_elements(public.visit_options(payload)) a where a->>'time'='13:00';
- assert chosen->>'total'='7000';
+ assert chosen->>'total'='7000' and chosen->>'siteLocal'='2037-01-05 13:00';
  payload:=payload||jsonb_build_object('site',site,'time','13:00','prices',chosen->'prices','name','Visit guest','email','visit@example.invalid','accepted',true);
  cap:=(public.reserve_visit(payload)->>'manage_token')::uuid;
  assert public.manage_visit(gen_random_uuid())='{}'::jsonb;

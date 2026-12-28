@@ -117,7 +117,14 @@ clone((ROOT/'product/administration.pending.sql').read_text())
 fifteen=save(15)
 clone((ROOT/'product/portal.pending.sql').read_text())
 sixteen=save(16)
+clone((ROOT/'product/site-clock.pending.sql').read_text())
+seventeen=save(17)
+fresh(seventeen)
+assert clone("select kavelyq_private.wall_instant('2030-03-31 02:15','Europe/Vienna') is null and kavelyq_private.wall_instant('2030-10-27 02:15','Europe/Vienna') is null and kavelyq_private.wall_instant('2030-10-27 03:15','Europe/Vienna')='2030-10-27 02:15+00'::timestamptz")=='t'
+assert clone("select not has_function_privilege('authenticated','kavelyq_private.require_wall(timestamp,text)','execute')")=='t'
+print('PASS site clock 17 and DST rejection')
 fresh(sixteen)
+assert clone("select to_regprocedure('kavelyq_private.wall_instant(timestamp,text)') is null")=='t'
 assert clone("select not has_function_privilege('anon','public.portal_admin(jsonb)','execute') and has_function_privilege('anon','public.portal_guest(uuid,jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.portal_pass','select')")=='t'
 print('PASS portal restore 16 and access checks')
 fresh(fifteen)
@@ -161,9 +168,9 @@ subprocess.run(db+['createdb','-U','postgres',target],check=True)
 restore()
 assert clone(absent)=='t' and clone(preflight)==baseline and fingerprint()==before
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
-assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15,16]
+assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15,16,17]
 vault.close()
-print('PASS encrypted CMS clone recovery at checkpoints 16 15 14 13 12 11 10 9 8 6 0')
+print('PASS encrypted CMS clone recovery at checkpoints 17 16 15 14 13 12 11 10 9 8 6 0')
 sql((ROOT/paths[0]).read_text())
 sql((ROOT/paths[4]).read_text())
 

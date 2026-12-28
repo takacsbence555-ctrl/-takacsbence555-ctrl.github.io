@@ -197,7 +197,7 @@ async function openDesk(){
   }
   if(view==='team'&&d.team?.periods){
    html+='<h3>Leave and cover</h3><p>Cover moves existing visits only. Removing leave does not move them back.</p>'+
-    form('leave',employee+pick('cover','Cover',a.staff,'No existing visits')+input('start','From · '+escape(a.zone),'datetime-local')+input('end','Until · '+escape(a.zone),'datetime-local'),'Record leave')+
+    form('leave',pick('site','Time reference for staff leave',a.sites,'Salon · '+a.zone)+employee+pick('cover','Cover',a.staff,'No existing visits')+input('start','From','datetime-local')+input('end','Until','datetime-local'),'Record leave')+
     d.team.periods.map(l=>form('remove_leave',record(l.id)+'<p>'+label(a.staff,l.staff)+' · '+escape(l.start)+' – '+escape(l.end)+'</p>','Remove leave')).join('');
    if(a.sites.length&&d.team.members.length)html+='<h3>Site supervisors</h3><p>View occupancy and confirm pending appointments only.</p>'+form('delegate',pick('site','Location',a.sites)+pick('member','Staff account',d.team.members),'Grant access');
    html+=d.team.delegates.map(t=>form('revoke',hidden('member',t.member)+hidden('site',t.site)+'<p>'+label(a.sites,t.site)+' · '+escape(t.member)+'</p>','Revoke access')).join('');
@@ -1958,7 +1958,7 @@ async function refreshLiveAvailability(){
     results.forEach((r,i)=>{buttons[i].classList.toggle("has-slots",!!r.times.length);buttons[i].classList.toggle("active",r.date===bookingDate)});
     const chosen=results.find(r=>r.date===bookingDate);slotStaffMap=chosen?.map||{};
     if(!chosen?.times.length){grid.innerHTML='<span class="muted">No available times on this day. Choose another date.</span>';return;}
-    grid.innerHTML=chosen.times.map((o,i)=>'<button data-time="'+escLive(o.time)+'" data-option="'+i+'">'+escLive(o.time)+(o.label?' · '+escLive(o.label):'')+(Number.isInteger(o.cents)?' · '+escLive(money(o.cents/100)):'')+'</button>').join("");
+    grid.innerHTML=chosen.times.map((o,i)=>'<button data-time="'+escLive(o.time)+'" data-option="'+i+'">'+escLive(o.time)+(o.siteLocal&&o.siteZone!==bookingTimeZone?' · '+escLive(o.siteLocal+' '+o.siteZone):'')+(o.label?' · '+escLive(o.label):'')+(Number.isInteger(o.cents)?' · '+escLive(money(o.cents/100)):'')+'</button>').join("");
     $$("[data-time]",grid).forEach(b=>b.onclick=()=>{
       state.time=b.dataset.time;selectedSiteSlot=chosen.times[Number(b.dataset.option)];
       if(Number.isInteger(selectedSiteSlot?.cents)){state.price=selectedSiteSlot.cents/100;$('#sumPrice').textContent=money(state.price);}
@@ -2648,21 +2648,22 @@ async function renderOperations(host,kind,items,active,reload){
  catch{if(active()&&host.isConnected)status.textContent='Operations unavailable. Check access and database version.';return;}
  if(!active()||!host.isConnected)return;
  const opts=rows=>rows.map(r=>'<option value="'+escLive(r.id)+'">'+escLive(r.name||r.label)+'</option>').join('');
- const local=d=>escLive(new Date(d).toLocaleString('en-GB',{timeZone:data.zone}));
+ const local=(d,site)=>escLive(new Date(d).toLocaleString('en-GB',{timeZone:data.clocks?.[site]||data.zone}));
  const send=(op,label)=>'<button type="submit" class="secondary" value="'+op+'">'+label+'</button>';
  const select=(label,key,rows)=>'<label>'+label+'<select required name="'+key+'">'+opts(rows)+'</select></label>';
- const sites=items.filter(x=>x.kind==='locations'),stock=items.filter(x=>x.kind==='inventory');
+ const sites=items.filter(x=>x.kind==='locations').map(x=>({...x,label:x.label+(data.clocks?.[x.id]?' · '+data.clocks[x.id]:'')})),stock=items.filter(x=>x.kind==='inventory');
  let html='';
  if(kind==='locations'){
   html='<h3>Site calendar · '+escLive(data.zone)+'</h3><p>Shifts assign whole appointments. Unassigned hours remain at the main salon.</p>';
+  if(data.owner&&data.clocks&&sites.length)html+='<p>Enter shifts and repeats in the selected site’s local time. Repeated or skipped clock times are rejected. Remove future shifts before changing a zone.</p>'+sites.map(x=>'<form><input type="hidden" name="id" value="'+escLive(x.id)+'"><label>'+escLive(x.label)+' · IANA time zone<input required name="zone" maxlength="64" value="'+escLive(data.clocks[x.id]||data.zone)+'" placeholder="Europe/Vienna"></label>'+send('site_zone','Save time zone')+'</form>').join('');
   if(data.owner&&sites.length&&data.staff.length)html+='<form>'+select('Location','id',sites)+select('Team member','staff',data.staff)+'<label>Starts<input name="start" type="datetime-local" required></label><label>Ends<input name="end" type="datetime-local" required></label>'+send('shift','Schedule shift')+'</form>';
   if(data.owner&&sites.length&&data.members?.length){
    html+='<h4>Read-only staff access</h4><p>Staff can see team shifts at assigned sites. Verify the account reference before granting access.</p>'+
     data.members.map(member=>'<form><p>'+escLive(member.id)+'</p><input type="hidden" name="staff" value="'+escLive(member.id)+'">'+select('Site access','id',sites.map(x=>({...x,label:x.label+(member.sites.includes(x.id)?' · allowed':' · hidden')})))+send('allow','Grant schedule access')+send('deny','Revoke schedule access')+'</form>').join('');
   }
   html+='<label>Show location<select id="calendarSite"><option value="">All sites</option>'+opts(sites)+'</select></label>'+
-   data.shifts.map(h=>'<div data-shift-site="'+escLive(h.site)+'"><h4>'+escLive(h.label)+' · '+escLive(h.display_name)+'</h4><p>'+local(h.begins)+' – '+local(h.finishes)+'</p>'+
-   h.slots.map(x=>'<p>'+local(x.start)+' – '+local(x.end)+' · '+escLive(x.status)+'</p>').join('')+
+   data.shifts.map(h=>'<div data-shift-site="'+escLive(h.site)+'"><h4>'+escLive(h.label)+' · '+escLive(h.display_name)+' · '+escLive(data.clocks?.[h.site]||data.zone)+'</h4><p>'+local(h.begins,h.site)+' – '+local(h.finishes,h.site)+'</p>'+
+   h.slots.map(x=>'<p>'+local(x.start,h.site)+' – '+local(x.end,h.site)+' · '+escLive(x.status)+'</p>').join('')+
    (data.owner&&!h.slots.length&&new Date(h.begins)>new Date()?'<form><input type="hidden" name="id" value="'+escLive(h.id)+'">'+send('remove','Remove shift')+'</form>':'')+'</div>').join('');
  }else{
   html='<h3>Suppliers and materials</h3>'+(data.owner?'<form><label>Supplier name<input name="name" maxlength="80" required></label>'+send('supplier','Add supplier')+'</form>':'');
@@ -2709,7 +2710,7 @@ async function renderOperations(host,kind,items,active,reload){
  host.onsubmit=async e=>{
   e.preventDefault();if(!active()||saving)return;
   const p=Object.fromEntries(new FormData(e.target));p.op=e.submitter?.value||e.target.querySelector('button').value;
-  p.targetVersion=stock.find(r=>r.id===p.destination)?.version;p.version=stock.find(r=>r.id===p.id)?.version;
+  p.targetVersion=stock.find(r=>r.id===p.destination)?.version;p.version=(p.op==='site_zone'?sites:stock).find(r=>r.id===p.id)?.version;
   saving=true;status.textContent='Saving…';
   try{await ownerRpc(['weekly','seats','details','material','order','accept','void','recipe'].includes(p.op)?'owner_supply':'owner_operations',{p});if(active()&&host.isConnected)await reload();}
   catch{status.textContent='Not confirmed. Check availability, permissions, stock and booking reference. Reload before retrying.';}
@@ -3201,7 +3202,7 @@ function buildVisit(c){
    msg.textContent=slots.length?tr('Select a start time','Startzeit wählen'):tr('No shared time. Try other staff or dates.','Kein Termin. Bitte Auswahl ändern.');
    if(!slots.length)return;
    const f=document.createElement('form');
-   f.innerHTML='<label>'+tr('Time and full price','Zeit und Gesamtpreis')+'<select name="slot">'+slots.map((s,i)=>'<option value="'+i+'">'+escLive(s.time+' · '+(s.label||c.business.name)+' · '+money(s.total/100))+'</option>').join('')+'</select></label><label>Name<input name="guest" minlength="2" maxlength="120" required></label><label>Email<input type="email" name="email" maxlength="254" required></label><label><input type="checkbox" required> '+tr('I accept the booking and cancellation policy','Ich akzeptiere die Buchungs- und Stornobedingungen')+'</label><button class="primary">'+tr('Book all services','Alle Leistungen buchen')+'</button>';
+   f.innerHTML='<label>'+tr('Time and full price','Zeit und Gesamtpreis')+'<select name="slot">'+slots.map((s,i)=>'<option value="'+i+'">'+escLive(s.time+' · '+(s.siteLocal&&s.siteZone!==bookingTimeZone?s.siteLocal+' '+s.siteZone+' · ':'')+(s.label||c.business.name)+' · '+money(s.total/100))+'</option>').join('')+'</select></label><label>Name<input name="guest" minlength="2" maxlength="120" required></label><label>Email<input type="email" name="email" maxlength="254" required></label><label><input type="checkbox" required> '+tr('I accept the booking and cancellation policy','Ich akzeptiere die Buchungs- und Stornobedingungen')+'</label><button class="primary">'+tr('Book all services','Alle Leistungen buchen')+'</button>';
    if($('#bookingLegalLinks'))f.prepend(...Array.from($('#bookingLegalLinks').children,a=>a.cloneNode(true)));
    output.append(f);
    f.onsubmit=async ev=>{

@@ -24,3 +24,4 @@ subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/visits.pending.sql').read_bytes(),check=True)
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/administration.pending.sql').read_bytes(),check=True)
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/portal.pending.sql').read_bytes(),check=True)
+subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/site-clock.pending.sql').read_bytes(),check=True)
