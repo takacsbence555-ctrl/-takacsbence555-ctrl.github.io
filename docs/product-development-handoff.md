@@ -45,3 +45,22 @@ Accounting checkpoint 005594c1c39012e355177769e0efc2e4ee8de0ed passed 8/8 (52302
 Test register now supports partial line credits and signed two-person commission adjustments. Owner test POS compares synthetic statements in memory, totals tax groups and caps the refund field. See docs/commercial-acceptance.md for rounding conventions and scope. No live reconciliation. 55 local Node tests and a 500-case cumulative reversal sweep passed. Combined release files and infra acd0bd3 ops/infra plus its own isolated.yml passed offline check.sh (62 Node, 18 Python, 32 CI conditions, local STARTTLS, split builds, eight mock ops endpoints). No change to either workflow, scheduler, deployment, manifest or SQL. Do not copy test-register into hosted bundles.
 
 Resume from the current product branch head. Verify the SHA and 5 push + 3 PR runs, see PR #10 for the exact latest links. Recheck infra before any write. P0 and commercial gates above remain open. No external actions authorized.
+
+## Verified release code · 4702afe858582472a9ce9e3775468c03067d02b1
+
+This is the latest tested application snapshot. This documentation commit only records evidence. Resolve the current branch and PR again before changes. HOLD both pilot and commercial release.
+
+All eight GitHub runs succeeded. Links refer to this code SHA, not any subsequent commit.
+- [Production smoke 52304913845](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913845) success
+- [Security and release guards 52304913854](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913854) success
+- [Product regression 52304913828](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913828) success
+- [Browser regression 52304913818](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913818) success
+- [Isolated owner and recovery 52304913869](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913869) success
+- [Security and release guards 52304924190](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304924190) success
+- [Product regression 52304924186](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304924186) success
+- [Isolated owner and recovery 52304924166](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304924166) success
+
+- 12 product checks, 4 brand checks, 65 UI tests and 55 Node tests. Security scan 135 files. Guest browser 34 passed including the two previously blocked directory interactions. Signed owner 40 passed. This is Chromium and emulated mobile WebKit, not physical Safari.
+- Local Auth and Mailpit verified rejection of unknown and expired invitations, consumed invitation and returning OTP. 12 concurrent connections contended for 3 daily reservations. One campaign approval transition in 12 concurrent attempts. Age recovery verified 92 synthetic tables and 4 sequences. CMS checkpoint restores 16/15/14/13/12/11/10/9/8/6/0. Production smoke observes old main only.
+- Sequence 1–6 in audit/ is definer-paths, owner-atomic-hours, notification-adapter, workspace, erasure, invitations. In product/ continue 7–16 with operations, intake, commerce, simulation, stock-integrity, salon, business, visits, administration and portal. Each name ends in .pending.sql. Run both infrastructure manifests against the pinned product. No hosted change or new step.
+- Next developer task: introduce a scoped site-zone design covering availability, bookings, grouped moves and staff leave across DST, with a forward-only migration if required. Coordinate any new step with infra manifests, grants, fixture order, recovery and split tests before rollout. Then close the P1/P2 items above. Treat legal, fiscal, hosting, device and real-provider acceptance as separate blocked gates. Do not recover secrets from chat or private storage.
