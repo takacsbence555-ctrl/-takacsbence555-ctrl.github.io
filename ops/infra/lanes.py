@@ -113,5 +113,7 @@ try:
         select lpad(to_hex(n),64,'0'),'request',1 from generate_series(1,10000) n;
         select public.nela_ops_status()->>'brevo_pending'""")=='10001'
     print('PASS 160 concurrent webhook attempts, one entry, 10001 synthetic ledger rows, ops role isolation')
+    from recovery_ops import rehearse
+    rehearse(name)
 finally:
     db(['dropdb','-U','postgres',name])

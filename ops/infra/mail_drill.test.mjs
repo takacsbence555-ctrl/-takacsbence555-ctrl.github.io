@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac,randomBytes,createHash} from 'node:crypto';
+import {auditDay,spool} from './mail_drill.mjs';
+import {rmSync,readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+test('mocked Brevo pagination, downtime, replay and mismatches',async()=>{
+ const key=randomBytes(32).toString('hex'),day='2026-12-28';
+ const rows=Array.from({length:101},(_,i)=>({date:day+'T00:00:00Z',event:'delivered',messageId:i+'@example.invalid'}));
+ const inbox=rows.map(r=>({ref:createHmac('sha256',key).update(r.messageId).digest('hex'),kind:r.event,stamp:Date.parse(r.date)/1000}));
+ const simulate=async route=>{assert.match(route,/^\/v3\/smtp\/statistics\/events\?/);const start=Number(route.match(/offset=(\d+)/)[1]);return {status:200,events:rows.slice(start,start+100)}};
+ assert.deepEqual(await auditDay(day,inbox,key,simulate),{matched:101,unverified:0,missing:0,verified:true});
+ assert.equal((await auditDay(day,inbox.slice(1),key,simulate)).verified,false);
+ for(const bad of [{status:429},{status:200,events:[rows[0],rows[0]]},{status:200,events:[{}]}])await assert.rejects(auditDay(day,inbox,key,async()=>bad));
+});
+test('durable withdrawal and contract, simulated interruption, idempotent retry, conflicting body and damage',async t=>{
+ const q=spool();t.after(()=>rmSync(q.root,{recursive:true,force:true}));
+ const body={reference:'QA-9',type:'withdrawal',contact:'qa@example.invalid',consumer:'QA',utc:new Date().toISOString(),provider:'Test',declaration:'Widerruf'};
+ const r=q.put(body);
+ assert.deepEqual(q.put(body),r);
+ assert.throws(()=>q.put({...body,declaration:'changed'}));
+ const accepted=new Set();
+ const sink=async({id,content})=>{accepted.add(id);return createHash('sha256').update(content).digest('hex')};
+ await assert.rejects(q.processOne(r,async d=>{await sink(d);throw Error('interrupted')}));
+ assert.equal(await q.processOne(r,sink),'simulated');
+ assert.equal(await q.processOne(r,sink),'duplicate');assert.equal(accepted.size,1);
+ const c=q.put({...body,type:'contract',appointment:'11:00 Europe/Vienna',total:'0 EUR',terms:'AGB',notice:'Widerruf',payment:'QA',form:'Form',service:'QA'});
+ assert.ok(readFileSync(join(q.root,c.id)).includes('AGB'));
+ assert.equal(await q.processOne(c,sink),'simulated');
+ writeFileSync(join(q.root,c.id),'broken');await assert.rejects(q.processOne(c,sink));
+});
+import {allowed,rules} from './guest_policy.mjs';
+test('all guest RPCs have a proposed limit, shared actions cannot double the budget, outage denies',async()=>{
+ const names=[...readFileSync(new URL('./guest_acl.sql',import.meta.url),'utf8').matchAll(/'public\.([a-z0-9_]+)\(/g)].map(m=>m[1]);
+ assert.equal(names.length,24);assert.deepEqual([...rules.keys()].sort(),names.sort());
+ const usage=new Map(),scope='1'.repeat(64);
+ const atomic=async({bucket,limit})=>{usage.set(bucket,(usage.get(bucket)||0)+1);return usage.get(bucket)<=limit};
+ const results=await Promise.all(Array.from({length:120},(_,i)=>allowed(i%2?'book_quoted':'reserve_visit',scope,atomic)));
+ assert.equal(results.filter(Boolean).length,6);
+ assert.equal(await allowed('reserve_visit','2'.repeat(64),atomic),true);
+ assert.equal(await allowed('owner_dashboard',scope,atomic),false);
+ assert.equal(await allowed('portal_guest',scope,async()=>{throw Error()}),false);
+});

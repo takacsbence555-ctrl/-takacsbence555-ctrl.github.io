@@ -9,6 +9,7 @@ from drive_drill import replay
 ORDER=['audit/'+n+'.pending.sql' for n in ('definer-paths','owner-atomic-hours','notification-adapter','workspace','erasure','invitations')]+['product/operations.pending.sql','product/intake.pending.sql']
 
 def verify(sql,step):
+    if step==16: sql((ROOT/'ops/infra/guest_acl.sql').read_text())
     for start,table,name in [(12,'resources','salon'),(13,'campaign','business'),(14,'leave_period','visits'),(15,'reward_event','administration'),(16,'portal_pass','portal')]:
         assert sql(f"select to_regclass('kavelyq_private.{table}') is not null")==('t' if step>=start else 'f')
         if step>=start: sql((ROOT/f'ops/infra/{name}_acl.sql').read_text())
