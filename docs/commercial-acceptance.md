@@ -58,6 +58,18 @@ Official pages reviewed on 28 December for calendar and rota changes (T), online
 | B | Compare variants | template draft B, simulated audience counts, suppression | causal attribution |
 | N | Scan stock code | keyboard input SKU focuses count only on unique match | scanner hardware |
 
+## December 28 supplemental acceptance
+
+| Official product evidence | NELA acceptance case | Remaining gate |
+|---|---|---|
+| [Treatwell scheduling](https://www.treatwell.co.uk/partners/manage-your-calendar/) | Handle breaks, leave, shifts and individual schedule exceptions. Step 17 checks gaps, folds and recurring shifts. | Personal calendar synchronization and conflict rules |
+| Treatwell reminders | Confirm via more than one channel and schedule advance notice. | Consent, delivery, failure and actual sender evidence |
+| [Fresha waitlist](https://www.fresha.com/help-center/knowledge-base/calendar/259-set-up-and-manage-your-waitlist) | Configure manual or automatic notification and choose queue priority. Existing first eligible policy only. | Value ranking, configurable priority, ties, multiple recipients and expiry race |
+| [Booksy variants](https://biz.booksy.com/features) | Alternative prices and durations must be selectable only with qualified staff. | Per-variant resource and calendar validation |
+| Booksy and Treatwell processing | Release inactive staff minutes while holding equipment and respecting other appointments. | Transactional overlap redesign and race tests |
+| Booksy tips | Separate gratuities, rates and adjustments at checkout. | Durable ledger and fiscal review |
+| NELA customer privacy | Independent stop key and session from two separate capabilities, paginated history, approval-only benefit requests. | Verified independent identity, account recovery and secure re-enrolment |
+
 ## Release contract
 
 Apply the established eleven files unchanged, then product/salon.pending.sql and product/business.pending.sql and product/visits.pending.sql followed by product/administration.pending.sql and product/portal.pending.sql in that order. Pin product/extensions.sha256, never reapply prepared SQL over a partial install. Test production-equivalent order in a fresh clone. The browser onboarding fixture intentionally delays invitations and intake. Its directory and waitlist must fail closed until intake is installed. Preserve the separate infrastructure branch. Infrastructure acd0bd3 includes step 16. All sixteen files passed both manifests at recovery. Re-run the split against the latest release before promotion. The topic adapter ships inside server/owner-priority.mjs so the infrastructure split allowlist stays unchanged. Keep test-register.cjs out of the public bundle.

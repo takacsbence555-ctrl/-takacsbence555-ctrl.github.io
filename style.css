@@ -4220,3 +4220,5 @@ button {
 :is(#salonSearch,#results) :focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .sales-entry .directory-link{display:inline-flex;align-items:center;min-height:44px;color:inherit;text-underline-offset:4px}
 #testStatement{box-sizing:border-box;width:100%;min-height:96px;font-size:16px}
+#historyRows article{display:grid;gap:12px;padding:16px 0;overflow-wrap:anywhere;border-block-end:1px solid #999}
+#historyRows :is(input,select,button){box-sizing:border-box;display:block;width:100%;min-height:44px;font-size:16px;max-width:100%}

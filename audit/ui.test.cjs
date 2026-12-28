@@ -265,6 +265,21 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   x.w.fetch=async()=>response;
   await x.w.inspectSandbox();await settle();assert(x.q('#testLedger [data-sim=start]'));x.w.close();
  });
+ await test('opt-out hides the fragment and waits for explicit action, history ends on close',async()=>{
+  const x=setup('https://kavelyq.test/#stop_marketing=synthetic');await settle();
+  assert(!x.w.location.href.includes('synthetic'));assert(x.q('#salesEntry').classList.contains('hidden'));
+  const calls=[];
+  x.w.fetch=async(u,o)=>{
+   const p=JSON.parse(o.body).p;calls.push(p.op);
+   return {ok:true,text:async()=>JSON.stringify(p.op==='history'?{rows:[{id:'one',status:'completed',name:'<img src=x>',starts_at:'2037-01-05T10:00Z',zone:'Europe/Vienna'}],credits:[{id:'a',kind:'points',version:1,balance:5,expires:'2037-03-01'}]}:true)};
+  };
+  x.q('#stopMarketing').click();await settle();assert.deepEqual(calls,['stop']);
+  await x.w.customerHistory('session');assert(!x.q('#historyRows img'));
+  x.q('#historyRows form').requestSubmit();await settle();
+  assert.match(x.q('#historyRows output').textContent,/Awaiting/);
+  x.w.closeDrawer();assert.deepEqual(calls,['stop','history','request','logout']);
+  assert(!x.q('#historyRows').textContent);x.w.close();
+ });
  await test('guest balance pass is cleared, failure permits retry, appeals never submit a pass',async()=>{
   const x=setup(undefined,true);await settle();
   const panel=x.w.document.createElement('section');x.w.document.body.append(panel);

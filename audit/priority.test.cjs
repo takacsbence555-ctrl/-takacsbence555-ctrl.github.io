@@ -188,3 +188,10 @@ test('partial credits keep original lines, cumulative VAT and both shares exact 
  const end=r.reconcile(business,[]);
  assert.equal(end.gross,0);assert.equal(end.tax,0);assert.deepEqual(end.commission,{primary:0,assistant:0});
 });
+test('cost model refuses invalid assumptions and flags traffic beyond priced tiers',()=>{
+ const {estimate,scenarios}=require('./salon-costs.cjs');
+ assert.deepEqual(scenarios.map(([n,c])=>estimate(n,c).credits),[136,428,1724,3344,16304]);
+ assert.equal(estimate(5000,410,{traffic:1}).total,null);
+ assert.throws(()=>estimate(10,10,{mail:-1}));
+ assert.equal(estimate(1000,110,{neurons:0}).ai,0);
+});

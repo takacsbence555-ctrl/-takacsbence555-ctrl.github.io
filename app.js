@@ -1,5 +1,7 @@
 let routeRestoring=true;
 const privateFragment=new URLSearchParams(location.hash.slice(1));
+const stopKey=privateFragment.get('stop_marketing');
+if(stopKey){history.replaceState(null,'',location.pathname+location.search);privateFragment.delete('stop_marketing');}
 const withdrawalToken=privateFragment.get('withdraw_waitlist')||new URLSearchParams(location.search).get('withdraw_waitlist');
 if(withdrawalToken){
  const clean=new URL(location.href);
@@ -257,6 +259,8 @@ async function openDesk(){
      '<p>'+escape(t.reference)+' · Difference '+escape(fmt(t.received-t.expected))+'</p>')).join('');
    }
    if(view==='benefits'){
+    if(Array.isArray(d.requests))html+=form('stop_link',pick('id','Consenting customer',a.clients),'Create private opt-out link')+
+     d.requests.map(r=>'<p>'+label(a.clients,r.customer)+' · '+escape(r.kind)+' · '+Number(r.units)+' · '+escape(r.booking)+'</p>'+form('approve_request',record(r.id),'Approve redemption')+form('decline_request',record(r.id),'Decline request')).join('');
     html+=form('pass',pick('id','Verified customer',a.clients)+'<p>Verify identity in person first. Share privately. Replaces any unused code.</p>','Issue one-time balance code')+'<h3>Transfers and manual renewals</h3><p>No charge. Renewal issues a new allotment immediately.</p>'+
     d.benefits.filter(t=>t.kind==='gift').map(t=>form('transfer_gift',record(t.id)+hidden('version',t.version)+'<p>From '+label(a.clients,t.customer)+' · '+escape(fmt(t.balance))+'</p>'+pick('customer','Recipient',a.clients.filter(c=>c.id!==t.customer))+num('units','Cents to transfer',t.balance,1),'Transfer credit')).join('')+
     o.memberships.map(t=>form('renew',record(t.id)+hidden('version',t.version)+'<p>'+label(a.clients,t.customer)+' · '+t.issued+' visits · '+escape(t.expires)+'</p>'+input('expires','New expiry','date'),'Renew membership')).join('');
@@ -332,6 +336,14 @@ async function openDesk(){
   if(!current())return;
   busy=true;status.textContent='Checking…';box.setAttribute('aria-busy','true');
   try{
+   if(p?.op==='stop_link'){
+    const code=await ownerRpc('customer_desk',{p});
+    if(current()&&typeof code==='string'){
+     status.textContent='Private opt-out link · '+location.origin+location.pathname+'#stop_marketing='+code;
+     setTimeout(()=>{if(status.textContent.endsWith(code))status.textContent='Link hidden.';},60000);
+    }
+    return;
+   }
    if(p?.op==='pass'){
     const code=await ownerRpc('portal_admin',{p});
     if(current()){
@@ -340,12 +352,13 @@ async function openDesk(){
     }
     return;
    }
-   if(p)await ownerRpc(['maintenance','variant'].includes(p.op)?'portal_admin':['close_count','supplier_return','credit','transfer_gift','renew','split','template','schedule','profile','reply','propose','authorize','execute','reverse'].includes(p.op)?'commercial_ops':['leave','remove_leave','delegate','revoke'].includes(p.op)?'team_time':['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
+   if(p)await ownerRpc(['approve_request','decline_request'].includes(p.op)?'customer_desk':['maintenance','variant'].includes(p.op)?'portal_admin':['close_count','supplier_return','credit','transfer_gift','renew','split','template','schedule','profile','reply','propose','authorize','execute','reverse'].includes(p.op)?'commercial_ops':['leave','remove_leave','delegate','revoke'].includes(p.op)?'team_time':['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
    if(!current())return;
    const a=await ownerRpc('salon_desk',{p:filter});
    if(!current())return;
    const d=await ownerRpc('business_tools',{p:{}});
    if(!current()||a?.business!==business||d?.business!==business)throw Error();
+   if(view==='benefits'){try{d.requests=await ownerRpc('customer_desk',{p:{op:'read'}});}catch{d.requests=null;}}
    if(view==='team'){try{d.team=await ownerRpc('team_time',{p:{op:'read'}});}catch{}}
    if(!current())return;
    const ops=await ownerRpc('commercial_ops',{p:{}});
@@ -1530,6 +1543,7 @@ let drawerRevision = 0;
 function openDrawer(h) {
   clearTimeout($('#salonDesk')?.processTimer);
   drawerRevision++;
+  $('#historyRows')?.endSession?.();
   drawerReturnFocus=document.activeElement;
   $("#drawerContent").innerHTML = h;
   $("#drawer").classList.remove("hidden");
@@ -1541,6 +1555,7 @@ function openDrawer(h) {
 function closeDrawer() {
   clearTimeout($('#salonDesk')?.processTimer);
   drawerRevision++;
+  $('#historyRows')?.endSession?.();
   $("#drawer").classList.add("hidden");
   $("#overlay").classList.add("hidden");
   if($('#salonSearch')&&$('#salesEntry')?.dataset.directoryCover==='true'){
@@ -2720,9 +2735,61 @@ async function renderOperations(host,kind,items,active,reload){
 function withdrawalText(r){
  return ['Eingangsbestätigung / Withdrawal receipt','Hiermit widerrufe ich den Vertrag. / I withdraw from the contract.', 'Name: '+r.name,'Vertrag / Contract: '+r.booking,'Bestätigung an / Send receipt to: '+r.email,'Eingang / Received: '+r.received].join('\n');
 }
+async function customerHistory(key){
+ openDrawer('<h2>My appointments</h2><p>Private session · ten minutes. Gift amounts use cents. A request requires salon approval.</p><button class="secondary" id="endHistory">Sign out</button><p role="status" id="historyState"></p><section id="historyRows"></section>');
+ const revision=drawerRevision,box=$('#historyRows'),status=$('#historyState'),current=()=>revision===drawerRevision&&!!key;
+ const call=p=>supabaseRpc('customer_access',{p:{...p,key}});
+ const end=()=>{
+  if(!key)return;
+  void call({op:'logout'}).catch(()=>{});
+  key=null;box.replaceChildren();status.textContent='Session closed.';clearTimeout(timer);
+  if(revision===drawerRevision)closeDrawer();
+ };
+ const timer=setTimeout(end,600000);
+ $('#endHistory').onclick=end;
+ box.endSession=end;
+ async function page(cursor={}){
+  status.textContent='Loading…';
+  try{
+   const {rows,credits}=await call({op:'history',...cursor});
+   if(!current())return;
+   box.replaceChildren();status.textContent=rows.length?'':'No appointments.';
+   for(const row of rows.slice(0,20)){
+    const article=document.createElement('article');
+    const date=new Date(row.starts_at).toLocaleString('en-GB',{timeZone:row.zone});
+    article.textContent=date+' · '+row.zone+' · '+row.name+' · '+row.status;
+    box.append(article);
+    if(row.status!=='completed'||!credits.length)continue;
+    const f=document.createElement('form');
+    f.innerHTML='<label>Benefit<select name="credit"></select></label><label>Units or gift cents<input type="number" name="units" required min="1" value="1"></label><button class="secondary">Request redemption</button><output></output>';
+    const sel=f.elements.credit,button=f.querySelector('button'),out=f.querySelector('output');
+    credits.forEach((c,i)=>sel.add(new Option(c.kind+' · '+c.balance+' · '+c.expires,String(i))));
+    sel.onchange=()=>{const c=credits[sel.selectedIndex];f.elements.units.max=['package','membership'].includes(c.kind)?1:c.balance;};
+    sel.onchange();
+    f.onsubmit=async e=>{
+     e.preventDefault();if(!current()||button.disabled)return;
+     const c=credits[sel.selectedIndex];button.disabled=true;
+     try{
+      if(await call({op:'request',booking:row.id,benefit:c.id,version:c.version,units:Number(f.elements.units.value)})!==true)throw Error();
+      out.textContent='Awaiting salon approval. No balance deducted.';
+     }catch{out.textContent='Not confirmed. Check eligibility or a pending request.';button.disabled=false;}
+    };
+    article.append(f);
+   }
+   if(rows.length>20){
+    const more=document.createElement('button');more.className='secondary';more.textContent='Older appointments';
+    more.onclick=()=>{more.disabled=true;void page({before:rows[19].starts_at,last:rows[19].id});};box.append(more);
+   }
+   if(cursor.last){
+    const latest=document.createElement('button');latest.textContent='Latest appointments';latest.onclick=()=>page();box.append(latest);
+   }
+  }catch{if(current())status.textContent='History unavailable. Verify access again.';}
+ }
+ await page();
+}
 function benefitPortal(parent,token,completed){
  const form=document.createElement('form');
- form.innerHTML='<label>Private code from your salon<input required autocomplete="off" name="code" maxlength="36" minlength="36"></label><button class="secondary" value="balances">View balances</button><button class="secondary" value="unsubscribe">Stop marketing and view balances</button>'+(completed?'<button class="secondary" value="appeal" formnovalidate>Request another review of a hidden rating</button>':'')+'<p role="status"></p>';
+ form.innerHTML='<label>Private code from your salon<input required autocomplete="off" name="code" maxlength="36" minlength="36"></label><button class="secondary" value="balances">View balances</button><button class="secondary" value="open">History and redemption requests</button><button class="secondary" value="unsubscribe">Stop marketing and view balances</button>'+(completed?'<button class="secondary" value="appeal" formnovalidate>Request another review of a hidden rating</button>':'')+'<p role="status"></p>';
  parent.append(form);
  const status=form.querySelector('p');
  form.onsubmit=async e=>{
@@ -2730,6 +2797,11 @@ function benefitPortal(parent,token,completed){
   const op=e.submitter?.value||'balances',code=form.elements.code.value.trim();
   form.setAttribute('aria-busy','true');status.textContent='Checking…';form.reset();
   try{
+   if(op==='open'){
+    const revision=drawerRevision,key=await supabaseRpc('customer_access',{p:{op,token,code}});
+    if(revision===drawerRevision&&typeof key==='string')await customerHistory(key);
+    return;
+   }
    const result=await supabaseRpc('portal_guest',{p_token:token,p:op==='appeal'?{op}:{op,code}});
    status.textContent=op==='appeal'?(result?'Appeal submitted.':'No eligible rating.'):(op==='unsubscribe'?'Marketing stopped. ':'')+(result.map(r=>r.kind+' · '+(r.kind==='gift'?money(r.balance/100):r.balance)+' · '+r.expires).join(' / ')||'No active benefits.');
   }catch{status.textContent='Not confirmed. Check your link and request a fresh code from the salon.';}
@@ -3093,7 +3165,19 @@ async function showWaitOffer(token){
   };
  }catch{/* Withdrawal must still work when no offers are installed. */}
 }
-if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalToken&&!state.guestManageToken){
+if(stopKey&&!withdrawalToken){
+ $('#salesEntry')?.classList.add('hidden');
+ openDrawer('<h2>Stop marketing</h2><p>Appointment notices are unchanged.</p><button id="stopMarketing" class="primary">Stop marketing</button><p role="status" id="stopResult"></p>');
+ const btn=$('#stopMarketing'),msg=$('#stopResult');
+ btn.onclick=async()=>{
+  btn.disabled=true;
+  try{
+   if(await supabaseRpc('customer_access',{p:{op:'stop',key:stopKey}})!==true)throw Error();
+   msg.textContent='Marketing stopped.';
+  }catch{msg.textContent='Not confirmed. This link may have expired or already been used. Contact the salon if needed.';btn.disabled=false;}
+ };
+}
+if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalToken&&!state.guestManageToken){
  const cover=$('#salesEntry');
  if(cover&&!cover.classList.contains('hidden')){
   cover.dataset.directoryCover='true';cover.classList.add('hidden');

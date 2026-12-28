@@ -73,3 +73,11 @@ Verified product baseline 8/8 and infra acd0bd3d85dba7b54553da42d782aea17bb0ac24
 Owner Operations accepts site_zone with optimistic version and rejects ambiguous zone abbreviations or scheduled changes. Shift and weekly inputs use the selected site, leave accepts a site reference. UTC instants are preserved. Group moves use the anchor site. Single and grouped availability retain legacy business-day keys with additional siteLocal and siteZone. Business working hours and date navigation remain salon-based. Full site-only navigation, notification times and overnight processing gaps remain open. Local 55 Node tests passed. Check Actions for migration restore 17 to 16, stale versions and DST rollback.
 
 Infrastructure coordination: preserve 1–16 and append this digest to ops/infra/commerce.sha256 in the separate lane. Extend rehearsal, checkpoint and private helper ACL tests, plus allowlisted owner operation site_zone. No new public endpoint, scheduler or env. HOLD all deployment until both manifests agree. Later entries supersede older snapshots.
+
+## Customer and cost checkpoint · December 28
+
+5d08b44617ff6edc1f74f5abe60b26a5f189f689 passed all eight runs (52309697258, 52309697275, 52309697235, 52309697278, 52309697307, 52309706206, 52309706222, 52309706204). Step 17 validated in isolation.
+
+Append 18 after 17. d0a0303b70ca34efd0af8385ffbdf130a3d29391d93651dca81cea74c77c13cf  product/customer-access.pending.sql
+Short history session requires a private booking and one-use salon pass. Redemption requests require explicit owner action. Independent 90-day opt-out link replaces the prior link on reissue. No outbound delivery, payment or independent customer identity. Local 56 Node tests passed. Check PR #10 and both Actions events for final SHA and results. Costs and assumptions in docs/salon-costs.md. No paid plan enabled.
+Infra acd0bd3 still pins 16. In its own lane add 17 and 18, restore checkpoints, private table and trigger ACLs, owner-only customer_desk(jsonb), customer_access(jsonb) guest capability limits, link expiry cleanup and session revocation tests. Keep all activation on HOLD. Pending work includes independent recovery, reversal and deletion review, DST coverage across the full guest day, indexed marketplace, persistent financial adjustments and AI evaluations. No step 19 committed.
