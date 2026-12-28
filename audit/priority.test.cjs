@@ -122,3 +122,32 @@ test('operator contract benchmark v1, four topics x six synthetic completions',a
   }
  }
 });
+test('offline register links invoices, reverses original tax groups once and reconciles by tenant',()=>{
+ const {register,draft}=require('../server/test-register.cjs');
+ const business='test_a',issuer={name:'Sample',address:'Sample 1'},issued='2026-12-28';
+ const invoice={issuer,recipient:issuer,issued,performed:issued,rates:[2000,0],
+  lines:[{name:'Service',unitCents:1201,count:1,bps:2000},{name:'Example',unitCents:99,count:1,bps:0,exemption:'Fixture'}]};
+ const sale={business,key:'sim_a',kind:'balance',invoice},r=register(business);
+ assert.throws(()=>draft({...invoice,sequence:100000000}));
+ assert.throws(()=>r.post({...sale,key:['sim_a']}));
+ assert.throws(()=>r.post({...sale,business:'test_b'}));
+ const a=r.post(sale);a.document.items[0].count=9;
+ assert.equal(r.post(sale).document.items[0].count,1);
+ assert.throws(()=>r.post({...sale,invoice:{...invoice,recipient:{...issuer,name:'Other'}}}));
+ const credit={business,key:'sim_b',kind:'refund',reference:sale.key,issued};
+ assert.throws(()=>r.post({...credit,issued:'2026-12-27'}));
+ assert.throws(()=>r.post({...credit,invoice}));
+ assert.deepEqual(r.reconcile(business,[]).missing,['sim_a']);
+ const b=r.post(credit);assert.equal(b.document.original,a.document.number);
+ assert.deepEqual(r.post(credit),b);assert.throws(()=>r.post({...credit,key:'sim_c'}));
+ const rows=[{business,key:'sim_a',cents:1300},{business,key:'sim_b',cents:-1300}];
+ const report=r.reconcile(business,rows);
+ assert.equal(report.matched,true);assert.equal(report.gross,0);assert.equal(report.tax,0);
+ assert.equal(report.csv.split('\r\n').length,5);assert.match(report.csv,/refund;2000;-1201;-200;-1001;EUR/);
+ assert.throws(()=>r.reconcile(business,rows.concat(rows)));
+ assert.throws(()=>r.reconcile(business,[{...rows[0],business:'test_b'}]));
+ assert.deepEqual(r.reconcile(business,[{...rows[0],cents:2}]).mismatched,['sim_a']);
+ const failed=register(business,'declined');assert.equal(failed.post(sale).document,null);
+ assert.deepEqual(failed.reconcile(business,rows).unexpected,['sim_a','sim_b']);
+ const off=register(business,'offline');assert.throws(()=>off.post(sale));assert.equal(off.reconcile(business,[]).gross,0);
+});

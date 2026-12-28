@@ -24,3 +24,7 @@ Infra Actions 52281895493 and 52281895538 succeeded. Use audit/isolated/migratio
 ## Next acceptance
 
 See docs/commercial-acceptance.md and docs/launch/PILOT_HANDOFF.md. P0 verify invite-only login, isolation, recovery, release controls and actual device flow. P1 server/test-register.cjs has an offline processor and unlinked tax draft, no reconciled invoice journal. Directory has map links, no radius. Finish site zones, delegated access, pass self-service, resource pooling, supplier and commission accounting, recurrence and scheduler evidence. P2 compare campaign outcomes, multi-turn model quality and longitudinal impact. Keep model and SMTP off. Recheck Actions after each push and record the preceding code SHA here.
+
+## Offline accounting milestone (parent 70ab8eee6c7daa547fb6c0c3cfbe3a0758b53360)
+
+All sixteen pending SQL files compared byte-for-byte with acd0bd3. No migration or app dependency change. Run node --test audit/priority.test.cjs (12/12 locally). register(test tenant) binds sandbox decisions to multi-rate drafts, replays identical keys, rejects changed payloads, credits full originals once, and compares signed synthetic rows by key with a tax-group CSV. Memory only. Keep outside hosted builds. Still need durable numbering, partial multi-line credits, fiscal operator, external reconciliation and signed approval. Check this commit's Actions before promotion.
