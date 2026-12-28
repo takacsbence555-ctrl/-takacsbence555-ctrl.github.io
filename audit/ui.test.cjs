@@ -187,6 +187,14 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   assert.deepEqual(Object.keys(data[0]).sort(),['city','page','stars','term']);
   assert.match(x.q('#results').textContent,/Shop 3.*0.0 km.*Shop 0.*2.2 km/);
   assert.doesNotMatch(x.q('#results').textContent,/Shop [12]/);
+  x.w.fetch=async(u,o)=>{
+   data.push([String(u).split('/').pop(),JSON.parse(o.body).p]);
+   return {ok:true,status:200,text:async()=>'[]'};
+  };
+  f.elements.sharePin.checked=true;f.requestSubmit();await settle();
+  assert.deepEqual(data[1],['find_nearby',{city:'',term:'',stars:'0',page:0,lat:0,lon:179.99,km:3}]);
+  f.elements.sharePin.checked=false;f.requestSubmit();await settle();
+  assert.equal(data[2][0],'find_salons');assert(!('lat' in data[2][1]));
   assert(x.q('#salesEntry').classList.contains('hidden'));
   x.w.closeDrawer();assert(!x.q('#salesEntry').classList.contains('hidden'));
   x.w.close();

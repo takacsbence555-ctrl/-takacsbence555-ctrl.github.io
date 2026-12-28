@@ -3182,7 +3182,7 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
  if(cover&&!cover.classList.contains('hidden')){
   cover.dataset.directoryCover='true';cover.classList.add('hidden');
  }
- openDrawer('<h2>Find a salon</h2><form id="salonSearch"><label>City<input name="city" maxlength="64"></label><label>Salon or category<input name="term" maxlength="64"></label><label>Minimum rating<select name="stars"><option value="0">Any</option><option value="3">3+</option><option value="4">4+</option><option value="5">5</option></select></label><details><summary>Search by distance</summary><p>Enter a centre point and radius. These numbers stay on this device. Checks up to 100 matching profiles with public map pins.</p><label>Latitude<input type="number" step="any" min="-90" max="90" name="lat"></label><label>Longitude<input type="number" step="any" min="-180" max="180" name="lon"></label><label>Radius (km)<input type="number" min="0.1" max="500" step="any" name="km"></label></details><button class="secondary">Search</button></form><section role="status" id="results"></section>');
+ openDrawer('<h2>Find a salon</h2><form id="salonSearch"><label>City<input name="city" maxlength="64"></label><label>Salon or category<input name="term" maxlength="64"></label><label>Minimum rating<select name="stars"><option value="0">Any</option><option value="3">3+</option><option value="4">4+</option><option value="5">5</option></select></label><details><summary>Search by distance</summary><p>Enter a centre point and radius. By default your coordinates stay on this device and up to 100 matching profiles are checked.</p><label><input type="checkbox" name="sharePin" autocomplete="off"> Send this centre and radius to NELA to search all listed map pins</label><p>Use an approximate centre for privacy.</p><label>Latitude<input type="number" step="any" min="-90" max="90" name="lat"></label><label>Longitude<input type="number" step="any" min="-180" max="180" name="lon"></label><label>Radius (km)<input type="number" min="0.1" max="500" step="any" name="km"></label></details><button class="secondary">Search</button></form><section role="status" id="results"></section>');
  const search=$('#salonSearch'),results=$('#results'),searchRevision=drawerRevision;
  const pinned=s=>Number.isFinite(s.latitude)&&Math.abs(s.latitude)<=90&&Number.isFinite(s.longitude)&&Math.abs(s.longitude)<=180;
  function distanceKm(lat,lon,s){
@@ -3199,13 +3199,17 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
    if(!lat||!lon||!km||!pinned({latitude:+lat,longitude:+lon})||!(+km>=0.1&&+km<=500)){
     results.textContent='Enter both coordinates and a radius from 0.1 to 500 km.';return;
    }
-   nearby={lat:+lat,lon:+lon,km:+km};
+   nearby={lat:+lat,lon:+lon,km:+km,shared:search.elements.sharePin.checked};
   }
   void renderPage(0);
  };
  async function directoryPage(page){
   const fetchPage=n=>supabaseRpc('find_salons',{p:{...query,page:n}});
   if(!nearby)return fetchPage(page);
+  if(nearby.shared){
+   const {lat,lon,km}=nearby;
+   return supabaseRpc('find_nearby',{p:{...query,page,lat,lon,km}});
+  }
   if(!nearby.matches){
    const matches=new Map();
    for(let n=0;n<10;n++){

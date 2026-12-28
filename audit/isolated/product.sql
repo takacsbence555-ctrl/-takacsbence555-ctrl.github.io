@@ -261,6 +261,15 @@ begin
  assert public.commercial_ops('{}')#>>'{splits,0,bps}'='3000';
  perform public.commercial_ops('{"op":"profile","bio":"Synthetic","latitude":48,"longitude":16}');
  assert public.find_salons('{"city":"QA place"}')#>>'{0,bio}'='Synthetic';
+ assert public.find_nearby('{"city":"QA place","lat":48,"lon":16,"km":1}')#>>'{0,bio}'='Synthetic';
+ assert public.find_nearby('{"city":"QA place","lat":48,"lon":17,"km":1}')='[]'::jsonb;
+ assert public.find_nearby('{"lat":91,"lon":16,"km":500}')='[]'::jsonb;
+ assert public.find_nearby('{"lat":48,"km":500}')='[]'::jsonb;
+ perform public.commercial_ops('{"op":"profile","bio":"Synthetic","latitude":0,"longitude":-179.99}');
+ assert (public.find_nearby('{"city":"QA place","lat":0,"lon":179.99,"km":3}')#>>'{0,km}')::float8 between 2.22 and 2.23;
+ perform public.commercial_ops('{"op":"profile","bio":"Synthetic","latitude":89.999,"longitude":-90}');
+ assert public.find_nearby('{"city":"QA place","lat":89.999,"lon":90,"km":1}')#>>'{0,bio}'='Synthetic';
+ perform public.commercial_ops('{"op":"profile","bio":"Synthetic","latitude":48,"longitude":16}');
  assert public.report_review((public.find_salons('{"city":"QA place"}')#>>'{0,reviews,0,id}')::uuid);
  assert public.commercial_ops('{}')#>>'{replies,0,flagged}'='true';
  perform public.commercial_ops(jsonb_build_object('op','reply','id',public.commercial_ops('{}')#>>'{replies,0,id}','reply','Thank you'));
@@ -337,4 +346,27 @@ begin
  assert not exists(select from kavelyq_private.feedback where booking=bk);
  assert not exists(select from kavelyq_private.withdrawals where booking=bk);
 end $test$;
+-- A nearest pin beyond the legacy first 100, a hidden pin and an expired pin.
+create temporary table geo_fixture on commit drop as
+ select n,gen_random_uuid() id from generate_series(1,5000) n;
+insert into public.businesses(id,name,public_slug,timezone,currency,subscription_status)
+ select id,'QA Map '||lpad(n::text,5,'0'),'qa-map-'||n,'Europe/Vienna','EUR','active' from geo_fixture;
+insert into kavelyq_private.listing(business_id,city,enabled,latitude,longitude)
+ select id,'Map QA',n<>4999,48,16+greatest(4998-n,0)*0.0001 from geo_fixture;
+insert into kavelyq_private.pilot_terms(business_id,intake,valid_until)
+ select id,'reservation',now()+case when n=5000 then interval '-1 day' else interval '1 day' end from geo_fixture;
+analyze kavelyq_private.listing;
+set local role anon;
+do $geo$
+declare p jsonb:='{"city":"Map QA","lat":48,"lon":16,"km":2}'; rows_found jsonb;
+begin
+ rows_found:=public.find_nearby(p);
+ assert jsonb_array_length(rows_found)=11;
+ assert rows_found#>>'{0,public_slug}'='qa-map-4998';
+ assert rows_found#>>'{10,public_slug}'='qa-map-4988';
+ assert public.find_nearby(p||'{"page":1}'::jsonb)->0=rows_found->10;
+ assert public.find_nearby(p||'{"page":11}'::jsonb)#>>'{0,public_slug}'='qa-map-4888';
+ assert public.find_nearby(p||'{"stars":5}'::jsonb)='[]'::jsonb;
+end $geo$;
+reset role;
 rollback;

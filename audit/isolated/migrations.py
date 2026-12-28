@@ -121,6 +121,11 @@ clone((ROOT/'product/site-clock.pending.sql').read_text())
 seventeen=save(17)
 clone((ROOT/'product/customer-access.pending.sql').read_text())
 eighteen=save(18)
+clone((ROOT/'product/nearby.pending.sql').read_text())
+nineteen=save(19)
+fresh(nineteen)
+assert clone("select has_function_privilege('anon','public.find_nearby(jsonb)','execute') and to_regclass('kavelyq_private.listing_pin') is not null")=='t'
+print('PASS 19 nearby index and access')
 fresh(eighteen)
 assert clone("select not has_function_privilege('anon','public.customer_desk(jsonb)','execute') and has_function_privilege('anon','public.customer_access(jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.customer_link','select') and not has_table_privilege('anon','kavelyq_private.benefit_request','insert')")=='t'
 print('PASS 18 history and approval boundaries')
@@ -173,9 +178,9 @@ subprocess.run(db+['createdb','-U','postgres',target],check=True)
 restore()
 assert clone(absent)=='t' and clone(preflight)==baseline and fingerprint()==before
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
-assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15,16,17,18]
+assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15,16,17,18,19]
 vault.close()
-print('PASS encrypted CMS clone recovery at checkpoints 18 17 16 15 14 13 12 11 10 9 8 6 0')
+print('PASS encrypted CMS clone recovery at checkpoints 19 18 17 16 15 14 13 12 11 10 9 8 6 0')
 sql((ROOT/paths[0]).read_text())
 sql((ROOT/paths[4]).read_text())
 
