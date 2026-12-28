@@ -1,0 +1,26 @@
+# NELAVUDARI product continuity · 28 December 2026
+
+PR #10, release/final-20261015 only. HOLD pilot and commercial release. No deploy, merge, external delivery, customer inference, live billing or hosted SQL. Re-read both branch heads before any integration. Never force push. Keep the parallel infrastructure branch separate.
+
+## Recovery checkpoint
+
+Product baseline 049a475b0ecb24fa9feb81c4c8766703d2328e71, then in order
+- 20cc9b4195ac137f61698e75d4cefdc5336d668e — Book consecutive services across professionals, manage visits atomically and enforce leave and site supervision
+- 1082e2954c80ad863b3d1a6e71a3acfc2b6918c7 — Extend salon operations, controlled proposals, directory discovery and ledger workflows with migration 15 and isolated checks
+- acc4add86061f89be59efa7b99d91a53cfbf3dae — Protect private balances, handle review appeals, route maintenance to dedicated spares and test synthetic provider boundaries
+
+Last product change was Dec 27 21:57 UTC. No later product changes visible at recovery. GitHub Actions 8 successful at acc4add (run IDs 52177598029, 52177598072, 52177598050, 52177592483, 52177592490, 52177592425, 52177592447, 52177592503). Production smoke checks the existing deployment only. PR text was still on the 13-step baseline.
+
+Infrastructure from 681c72c023f31aa353d213bf96cc28884ed2b60b in order
+- 9188d155bf46786550a7daa1c8bfe0b7dcf3854f — Rehearse 14 migrations on 20cc9b4 with age, add isolated schedules, SMTP and AI limits
+- 6cadb505a53648744e1db02a4afdc0497280d2da — Rehearse every age checkpoint through administration on 1082e29, test renewal review, retry quarantine and packed endpoints
+- 9e286356d19765acf860a5662db5edbf910f26ee — Rehearse portal rollout through step 16, protect scheduled variants and document commercial controls
+- 792dd43922e83efdffad80ab4e2853ccc9b616a3 — Assert portal expiry before and after the retention tick for only the seeded customers
+- 7c59d78a5d44bc2c9eced850727340b39f20fc1c — Isolate Brevo evidence and reconciliation, add private status views, receipts and offline staging checks
+- acd0bd3d85dba7b54553da42d782aea17bb0ac24 — Rehearse encrypted ops and object restore, check guest grants, simulate durable notices and capacity
+
+Infra Actions 52281895493 and 52281895538 succeeded. Use audit/isolated/migrations.py order 1–8 followed by product/extensions.sha256 order 9–16. Both extension manifests agree and all eight extension digests passed locally. No new scheduler or config. Do not replay old steps. Rehearse restore and permissions on a disposable target before any rollout.
+
+## Next acceptance
+
+See docs/commercial-acceptance.md and docs/launch/PILOT_HANDOFF.md. P0 verify invite-only login, isolation, recovery, release controls and actual device flow. P1 server/test-register.cjs has an offline processor and unlinked tax draft, no reconciled invoice journal. Directory has map links, no radius. Finish site zones, delegated access, pass self-service, resource pooling, supplier and commission accounting, recurrence and scheduler evidence. P2 compare campaign outcomes, multi-turn model quality and longitudinal impact. Keep model and SMTP off. Recheck Actions after each push and record the preceding code SHA here.
