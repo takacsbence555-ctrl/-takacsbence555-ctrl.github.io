@@ -34,3 +34,5 @@ test "$(grep -c immutable "$tmp/sites/app/pilot-dist/_headers")" = 1
 node "$tmp/sites/ops/ops/infra/delivery.mjs"
 node "$tmp/sites/ops/ops/infra/edge.mjs"
 node ops/infra/routed.test.mjs "$tmp/sites/app/pilot-dist"
+
+node ops/infra/envelope.cjs

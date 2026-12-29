@@ -61,8 +61,8 @@ export async function health(env,net=fetch){
   if(!valid(env))stop();
   const report=await rpc(env,call,'nela_dashboard');
   const data=report?.health;
-  if(data?.isolation===false)severity='P0';
-  if(data?.isolation!==true)stop();
+  if(data?.isolation===false||report?.gateway_locked!==true)severity='P0';
+  if(data?.isolation!==true||report?.gateway_locked!==true)stop();
   if(env.NELA_PRUNE==='approved'){
    const removed=await rpc(env,call,'nela_prune');
    if(!Number.isSafeInteger(removed)||removed<0||removed>=5000)stop();

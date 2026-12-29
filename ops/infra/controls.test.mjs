@@ -17,7 +17,7 @@ function mock(opts={}){
   if(u.host==='hc-ping.com'){a.equal(config.body,'');a.equal(config.headers,undefined);return new Response('OK')}
   if(url===APP_ORIGIN+'/')return new Response('data-invite-only',{headers:opts.bad?{}:{'Cache-Control':'no-store','Content-Security-Policy':"frame-ancestors 'none'",'X-Robots-Tag':'noindex','Referrer-Policy':'no-referrer'}});
   a.equal(u.origin,env.SUPABASE_URL);
-  const data={nela_prune:opts.removed??0,nela_dashboard:{snapshot:new Date().toISOString(),documents_ready:0,documents_action:opts.action??0,health:opts.health??good,brevo_overdue:false,lanes:(opts.tasks??['offers','campaigns','retention','renewals']).map(task=>({task,failures:0,succeeded:opts.last})),dead_email:0},nela_dispatch_slot:opts.slot??true,claim_due_email_notifications:[]};
+  const data={nela_prune:opts.removed??0,nela_dashboard:{gateway_locked:opts.locked??true,snapshot:new Date().toISOString(),documents_ready:0,documents_action:opts.action??0,health:opts.health??good,brevo_overdue:false,lanes:(opts.tasks??['offers','campaigns','retention','renewals']).map(task=>({task,failures:0,succeeded:opts.last})),dead_email:0},nela_dispatch_slot:opts.slot??true,claim_due_email_notifications:[]};
   if(opts.deny===name)return new Response(null,{status:403});
   a.ok(name in data);return Response.json(data[name]);
  }
@@ -125,4 +125,10 @@ test('monitoring rejects duplicate, stale and blocked work and alarms on saturat
  await health({...env,NELA_PRUNE:'approved',NELA_OFFERS:'approved'},net);
  a.equal(calls[1],'nela_prune');
  a.equal(calls.at(-1),env.HEALTH_PULSE);
+});
+
+test('direct guest grants block health and maintenance',async()=>{
+ const {net,calls}=mock({locked:false});
+ await a.rejects(health({...env,NELA_PRUNE:'approved'},net),/P0/);
+ a.deepEqual(calls,['nela_dashboard','fail']);
 });

@@ -74,7 +74,15 @@ def exercise(sql,a,b):
     print('PASS 5000 synthetic scopes insert seconds',round(time.monotonic()-start,3),'window table bytes',sql("select pg_total_relation_size('kavelyq_private.api_window')"))
     print('PASS 60 concurrent reservations / 6 admits, calendar 12x5 units, 16 competing document claims, lease expiry, evidence and tenant holds')
 def close(sql):
+    def locked():return json.loads(sql('select public.nela_dashboard()'))['gateway_locked']
+    assert locked() is False
     sql((root/'lockdown.sql').read_text())
+    assert locked() is True
+    sql('grant execute on function public.find_nearby(jsonb) to authenticated')
+    assert locked() is False
+    sql('revoke execute on function public.find_nearby(jsonb) from authenticated')
+    assert locked() is True
+    print('PASS dashboard detects missing lockdown and restored direct grant')
     for role in ['anon','authenticated']:
         try:sql(f"set role {role};select public.find_nearby('{{}}'::jsonb)")
         except subprocess.CalledProcessError as e:assert b'permission denied' in e.stderr
