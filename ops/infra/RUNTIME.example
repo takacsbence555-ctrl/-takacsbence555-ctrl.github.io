@@ -41,3 +41,8 @@ RESEND_FROM=
 # OPS only. Keep off. Independent random values at least 32 characters each.
 NELA_BREVO=off
 # BREVO_INGRESS_TOKEN BREVO_EVENT_KEY
+# Optional protected gateway. Server only, separate operator environment.
+NELA_GUEST=off
+NELA_DASHBOARD=off
+# GUEST_SCOPE_KEY OPERATOR_TOKEN (independent random secrets)
+# Cloudflare variant only, pin exact OPS_ORIGIN and APP_ORIGIN.

@@ -48,6 +48,9 @@ try:
         values('{tenant}','all','lane-test',0,'approved',now()-interval '1 day','{owner}'),
               ('{tenant}','all','future-test',0,'approved',now()+interval '1 day','{owner}');
         update kavelyq_private.campaign set message='A',variant_b='B' where business_id='{tenant}' and title='lane-test';
+        insert into kavelyq_private.customer_link(customer,business_id,purpose,digest,expires)
+        select id,business_id,'history',sha256(uuid_send(gen_random_uuid())),now()-interval '2 minutes'
+        from public.customers where business_id='{tenant}' and display_name='Synthetic lane 1';
         insert into kavelyq_private.portal_pass(customer,business_id,code,expires)
         select id,business_id,sha256(uuid_send(gen_random_uuid())),now()+case when display_name='Synthetic lane 1' then interval '-1 minute' else interval '10 minutes' end
         from public.customers where business_id='{tenant}' and display_name in ('Synthetic lane 1','Synthetic lane 2');
@@ -88,6 +91,8 @@ try:
     assert sql(f"select count(*) from kavelyq_private.portal_pass where customer in (select id from public.customers where display_name in ('Synthetic lane 1','Synthetic lane 2')) and business_id='{a}' and expires>now()")=='1'
     assert sql(f"select count(*) from kavelyq_private.portal_pass where customer in (select id from public.customers where display_name in ('Synthetic lane 1','Synthetic lane 2')) and business_id='{b}'")=='2'
     assert sql("select count(*) from kavelyq_private.audience j join kavelyq_private.campaign c on c.id=j.campaign where c.title='lane-test' and j.arm<>case when get_byte(uuid_send(j.customer),0)%2=1 then 'B' else 'A' end")=='0'
+    assert sql(f"select count(*) from kavelyq_private.customer_link l join public.customers y on y.id=l.customer where y.display_name='Synthetic lane 1' and l.business_id='{a}'")=='0'
+    assert sql(f"select count(*) from kavelyq_private.customer_link l join public.customers y on y.id=l.customer where y.display_name='Synthetic lane 1' and l.business_id='{b}'")=='1'
     print('PASS consented A/B assignment and selective expiry of portal credentials')
     assert sql("select count(*) from kavelyq_private.renewal_review")=='1'
     assert sql("select not has_function_privilege('authenticated','public.nela_ops_status()','execute') and not has_function_privilege('anon','public.nela_ops_status()','execute')")=='t'
@@ -113,7 +118,10 @@ try:
         select lpad(to_hex(n),64,'0'),'request',1 from generate_series(1,10000) n;
         select public.nela_ops_status()->>'brevo_pending'""")=='10001'
     print('PASS 160 concurrent webhook attempts, one entry, 10001 synthetic ledger rows, ops role isolation')
+    from gate_ci import exercise,close
+    exercise(sql,a,b)
     from recovery_ops import rehearse
     rehearse(name)
+    close(sql)
 finally:
     db(['dropdb','-U','postgres',name])

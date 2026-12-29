@@ -1,5 +1,8 @@
 #!/bin/bash
 set -euo pipefail
+cmp audit/isolated/guest-access.sql ops/infra/guest_acl.sql
+cat product/base.sha256 product/extensions.sha256 | cmp - ops/infra/release.sha256
+sort product/base.sha256 | cmp - <(sort ops/infra/migrations.sha256)
 cmp product/extensions.sha256 ops/infra/commerce.sha256
 diff -u <(find audit product -name "*.pending.sql" | LC_ALL=C sort) <(awk "{print \$2}" ops/infra/{migrations,commerce}.sha256 | LC_ALL=C sort)
 sha256sum -c ops/infra/{migrations,commerce}.sha256
@@ -20,3 +23,7 @@ echo 'PASS isolated site packages and offline pilot build'
 node ops/infra/package_test.mjs "$tmp/sites"
 node ops/infra/preview.mjs "$tmp/sites/app/pilot-dist" --test
 python3 -B ops/infra/capacity.py
+node ops/infra/route.mjs "$tmp/sites/app/pilot-dist" https://ops-qa.netlify.app
+node --check "$tmp/sites/app/pilot-dist/app.js"
+grep -q 'ops-qa.netlify.app/api/guest' "$tmp/sites/app/pilot-dist/app.js"
+node "$tmp/sites/ops/ops/infra/worker.mjs"

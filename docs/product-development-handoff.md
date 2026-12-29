@@ -1,0 +1,102 @@
+# NELAVUDARI product continuity · 28 December 2026
+
+PR #10, release/final-20261015 only. HOLD pilot and commercial release. No deploy, merge, external delivery, customer inference, live billing or hosted SQL. Re-read both branch heads before any integration. Never force push. Keep the parallel infrastructure branch separate.
+
+## Recovery checkpoint
+
+Product baseline 049a475b0ecb24fa9feb81c4c8766703d2328e71, then in order
+- 20cc9b4195ac137f61698e75d4cefdc5336d668e — Book consecutive services across professionals, manage visits atomically and enforce leave and site supervision
+- 1082e2954c80ad863b3d1a6e71a3acfc2b6918c7 — Extend salon operations, controlled proposals, directory discovery and ledger workflows with migration 15 and isolated checks
+- acc4add86061f89be59efa7b99d91a53cfbf3dae — Protect private balances, handle review appeals, route maintenance to dedicated spares and test synthetic provider boundaries
+
+Last product change was Dec 27 21:57 UTC. No later product changes visible at recovery. GitHub Actions 8 successful at acc4add (run IDs 52177598029, 52177598072, 52177598050, 52177592483, 52177592490, 52177592425, 52177592447, 52177592503). Production smoke checks the existing deployment only. PR text was still on the 13-step baseline.
+
+Infrastructure from 681c72c023f31aa353d213bf96cc28884ed2b60b in order
+- 9188d155bf46786550a7daa1c8bfe0b7dcf3854f — Rehearse 14 migrations on 20cc9b4 with age, add isolated schedules, SMTP and AI limits
+- 6cadb505a53648744e1db02a4afdc0497280d2da — Rehearse every age checkpoint through administration on 1082e29, test renewal review, retry quarantine and packed endpoints
+- 9e286356d19765acf860a5662db5edbf910f26ee — Rehearse portal rollout through step 16, protect scheduled variants and document commercial controls
+- 792dd43922e83efdffad80ab4e2853ccc9b616a3 — Assert portal expiry before and after the retention tick for only the seeded customers
+- 7c59d78a5d44bc2c9eced850727340b39f20fc1c — Isolate Brevo evidence and reconciliation, add private status views, receipts and offline staging checks
+- acd0bd3d85dba7b54553da42d782aea17bb0ac24 — Rehearse encrypted ops and object restore, check guest grants, simulate durable notices and capacity
+
+Infra Actions 52281895493 and 52281895538 succeeded. Use audit/isolated/migrations.py order 1–8 followed by product/extensions.sha256 order 9–16. Both extension manifests agree and all eight extension digests passed locally. No new scheduler or config. Do not replay old steps. Rehearse restore and permissions on a disposable target before any rollout.
+
+## Next acceptance
+
+See docs/commercial-acceptance.md and docs/launch/PILOT_HANDOFF.md. P0 verify invite-only login, isolation, recovery, release controls and actual device flow. P1 server/test-register.cjs has an offline processor and unlinked tax draft, no reconciled invoice journal. Directory has map links, no radius. Finish site zones, delegated access, pass self-service, resource pooling, supplier and commission accounting, recurrence and scheduler evidence. P2 compare campaign outcomes, multi-turn model quality and longitudinal impact. Keep model and SMTP off. Recheck Actions after each push and record the preceding code SHA here.
+
+## Offline accounting milestone (parent 70ab8eee6c7daa547fb6c0c3cfbe3a0758b53360)
+
+All sixteen pending SQL files compared byte-for-byte with acd0bd3. No migration or app dependency change. Run node --test audit/priority.test.cjs (12/12 locally). register(test tenant) binds sandbox decisions to multi-rate drafts, replays identical keys, rejects changed payloads, credits full originals once, and compares signed synthetic rows by key with a tax-group CSV. Memory only. Keep outside hosted builds. Still need durable numbering, partial multi-line credits, fiscal operator, external reconciliation and signed approval. Check this commit's Actions before promotion.
+
+## Directory, booking race and operator milestone
+
+- 70ab8eee6c7daa547fb6c0c3cfbe3a0758b53360 recorded recovery. Five runs passed and three were superseded during the next push. Infra 9e28635 had an expiry assertion failure (52178088111), repaired in 792dd43. Both infra manifests verified with sha256sum -c against product. Infra code and deployment settings stay untouched.
+- 005594c1c39012e355177769e0efc2e4ee8de0ed added server/test-register.cjs register and audit/priority.test.cjs coverage. No live side effects.
+- Local candidate passed 54 Node tests, 12 product and 4 branding checks. CI also runs jsdom, Chrome, mobile WebKit, isolation, SQL and recovery. Confirm all eight for the new head. The first local staging run was missing the unchanged multi-industry-preview.js file, resolved by fetching it at the pinned release.
+- Local search scans at most ten 10-row pages. Only city, term, stars and page reach find_salons. Filter and sort before paging. See audit/ui.test.cjs for date-line and stale-slot fixtures, audit/browser/journeys.spec.cjs for mobile and desktop failure recovery. Remote availability cannot replace a different selected day. Model response size is capped and prompts screened before local reservation. These are limited safeguards. Never enable cloud customer inference.
+- Next P0 recheck both heads, infra split and all runs, paid-service exclusions, restoration and login gates. P1 replace capped geographic lookup with indexed search, add combined cross-salon availability, independent unsubscribe and benefit changes, complete durable accounting and per-site zones. P2 validate model semantics, long-term outcomes and capacity gaps. No environment, dependencies, scheduler or SQL changes.
+Accounting checkpoint 005594c1c39012e355177769e0efc2e4ee8de0ed passed 8/8 (52302157706, 52302157691, 52302157656, 52302157693, 52302157794, 52302166685, 52302166840, 52302166710). Signed owner 40 passed, 92 tables and 4 sequences restored on isolated data. Re-verify for the next candidate.
+
+## Follow-up to 3104cd7eab68a4d3a53c6b0c37a5ba71588b9614
+
+7/8 passed. Both isolated runs 52303530516 and 52303541399 passed. Browser run 52303530553 had 32 pass, two new radius journeys failed because salesEntry intercepted clicks. This follow-up hides the sales cover on directory and withdrawal links, restores it on directory close, adds a visible directory link and tests the actual root entry and return. Recheck push and PR Actions on the new SHA, including mobile WebKit. No mock of browser clicks.
+
+Test register now supports partial line credits and signed two-person commission adjustments. Owner test POS compares synthetic statements in memory, totals tax groups and caps the refund field. See docs/commercial-acceptance.md for rounding conventions and scope. No live reconciliation. 55 local Node tests and a 500-case cumulative reversal sweep passed. Combined release files and infra acd0bd3 ops/infra plus its own isolated.yml passed offline check.sh (62 Node, 18 Python, 32 CI conditions, local STARTTLS, split builds, eight mock ops endpoints). No change to either workflow, scheduler, deployment, manifest or SQL. Do not copy test-register into hosted bundles.
+
+Resume from the current product branch head. Verify the SHA and 5 push + 3 PR runs, see PR #10 for the exact latest links. Recheck infra before any write. P0 and commercial gates above remain open. No external actions authorized.
+
+## Verified release code · 4702afe858582472a9ce9e3775468c03067d02b1
+
+This is the latest tested application snapshot. This documentation commit only records evidence. Resolve the current branch and PR again before changes. HOLD both pilot and commercial release.
+
+All eight GitHub runs succeeded. Links refer to this code SHA, not any subsequent commit.
+- [Production smoke 52304913845](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913845) success
+- [Security and release guards 52304913854](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913854) success
+- [Product regression 52304913828](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913828) success
+- [Browser regression 52304913818](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913818) success
+- [Isolated owner and recovery 52304913869](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304913869) success
+- [Security and release guards 52304924190](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304924190) success
+- [Product regression 52304924186](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304924186) success
+- [Isolated owner and recovery 52304924166](https://github.com/takacsbence555-ctrl/-takacsbence555-ctrl.github.io/actions/runs/52304924166) success
+
+- 12 product checks, 4 brand checks, 65 UI tests and 55 Node tests. Security scan 135 files. Guest browser 34 passed including the two previously blocked directory interactions. Signed owner 40 passed. This is Chromium and emulated mobile WebKit, not physical Safari.
+- Local Auth and Mailpit verified rejection of unknown and expired invitations, consumed invitation and returning OTP. 12 concurrent connections contended for 3 daily reservations. One campaign approval transition in 12 concurrent attempts. Age recovery verified 92 synthetic tables and 4 sequences. CMS checkpoint restores 16/15/14/13/12/11/10/9/8/6/0. Production smoke observes old main only.
+- Sequence 1–6 in audit/ is definer-paths, owner-atomic-hours, notification-adapter, workspace, erasure, invitations. In product/ continue 7–16 with operations, intake, commerce, simulation, stock-integrity, salon, business, visits, administration and portal. Each name ends in .pending.sql. Run both infrastructure manifests against the pinned product. No hosted change or new step.
+- Next developer task: introduce a scoped site-zone design covering availability, bookings, grouped moves and staff leave across DST, with a forward-only migration if required. Coordinate any new step with infra manifests, grants, fixture order, recovery and split tests before rollout. Then close the P1/P2 items above. Treat legal, fiscal, hosting, device and real-provider acceptance as separate blocked gates. Do not recover secrets from chat or private storage.
+
+## Site clock milestone · 28 December · parent a69c2f27c069fde45487d800aa8c6d5e17724c7f
+
+Verified product baseline 8/8 and infra acd0bd3d85dba7b54553da42d782aea17bb0ac24 2/2. All original 16 SQL files verified. Append step 17 after portal. Digest:
+06ab01aa84e94c5f90419983dde67afc474ef713ecc5db99fd61db62cc715d88  product/site-clock.pending.sql
+
+Owner Operations accepts site_zone with optimistic version and rejects ambiguous zone abbreviations or scheduled changes. Shift and weekly inputs use the selected site, leave accepts a site reference. UTC instants are preserved. Group moves use the anchor site. Single and grouped availability retain legacy business-day keys with additional siteLocal and siteZone. Business working hours and date navigation remain salon-based. Full site-only navigation, notification times and overnight processing gaps remain open. Local 55 Node tests passed. Check Actions for migration restore 17 to 16, stale versions and DST rollback.
+
+Infrastructure coordination: preserve 1–16 and append this digest to ops/infra/commerce.sha256 in the separate lane. Extend rehearsal, checkpoint and private helper ACL tests, plus allowlisted owner operation site_zone. No new public endpoint, scheduler or env. HOLD all deployment until both manifests agree. Later entries supersede older snapshots.
+
+## Customer and cost checkpoint · December 28
+
+5d08b44617ff6edc1f74f5abe60b26a5f189f689 passed all eight runs (52309697258, 52309697275, 52309697235, 52309697278, 52309697307, 52309706206, 52309706222, 52309706204). Step 17 validated in isolation.
+
+Append 18 after 17. d0a0303b70ca34efd0af8385ffbdf130a3d29391d93651dca81cea74c77c13cf  product/customer-access.pending.sql
+Short history session requires a private booking and one-use salon pass. Redemption requests require explicit owner action. Independent 90-day opt-out link replaces the prior link on reissue. No outbound delivery, payment or independent customer identity. Local 56 Node tests passed. Check PR #10 and both Actions events for final SHA and results. Costs and assumptions in docs/salon-costs.md. No paid plan enabled.
+Infra acd0bd3 still pins 16. In its own lane add 17 and 18, restore checkpoints, private table and trigger ACLs, owner-only customer_desk(jsonb), customer_access(jsonb) guest capability limits, link expiry cleanup and session revocation tests. Keep all activation on HOLD. Pending work includes independent recovery, reversal and deletion review, DST coverage across the full guest day, indexed marketplace, persistent financial adjustments and AI evaluations. No step 19 committed.
+
+## Indexed discovery · December 28
+fe219c033d7932f8cb5b34612d220e4a4b3a0a8e passed 8/8 (push 52352478907, 52352478938, 52352478916, 52352478955, 52352478822 and PR 52352491067, 52352491100, 52352491062).
+Append product/nearby.pending.sql after 18 (91de910f6285fc85973e676b10af336e37cf33ac5526be936f56d37ec3b9087d). Local checks 56 Node + 12 product + 4 branding and 19 checksums. Confirm GitHub Actions for the commit including this entry. Test 5000 synthetic listings only inside a rollback. Infrastructure acd0bd3 still needs steps 17–19 in order, checkpoint restores, find_nearby(jsonb) guest policy, request throttling, no body logging and index build timing. No extension, scheduler or env change. Do not enable hosted traffic. Still need map and cross-salon availability, site-day and account coverage.
+
+## Pin map, comparison and privacy
+Release after ebed80da29bf0158de526f3a6083c5c490e57378. Local pin diagram, compare opening times on one page, stale-result suppression, history pagehide cleanup and late login disposal. Logout is best effort during navigation. Server expiry remains mandatory. Added expiry and email-change regressions and a 26-signature guest ACL test based on infrastructure acd0bd3. product/base.sha256 pins the first eight in execution order. Append product/extensions.sha256 in file order. Rehearsal checks coverage and sequence. No step 20 here. Confirm current SHA and CI in PR #10 before continuing.
+Infra follow-up in separate lane only. Add customer_access to capability and find_nearby to browse. Strictly enforce rate limits before any public exposure, include link retention, exercise restore through step 19 and retest old sessions. No changes to provider credentials, billing, hosting or delivery. Both launches remain on hold.
+ebed80da29bf0158de526f3a6083c5c490e57378 passed 8/8. Push 52357894839, 52357894821, 52357894806, 52357894889, 52357894803 and PR 52357905615, 52357905529, 52357905532. Confirmed 34 browser and 40 owner journeys, 94 synthetic tables and 4 sequences, CMS restore checkpoint 19. Local 200000-point deterministic spherical envelope exercise passed. No hosted performance evidence.
+
+## Calendar and Operator regression checkpoint
+3683fa148354af2a20cf1c360d76a634a032868c introduced comparison, maps and guest ACL checks. Regression runs 52359398306 and 52359407376 failed on an incorrect test expectation for the separator between time and professional. Corrected the expected text and retained the HTML safety assertion. Browser 52359398281 passed.
+Follow-up adds UTC+14 calendar protection, two clocks for site selections and drafts, stale option rejection, four concurrent requests per availability refresh, local AI input and output checks with 28 multilingual cases. Local 57 Node, 12 product, 4 brand checks. Combined scratch packaging with the infrastructure commerce manifest extended only in a temporary copy passed 64 Node and 18 Python tests, 32 CI condition cases, loopback SMTP and 11 mock calls. This does not synchronize infra or validate all combined SQL migrations. No new migration, dependency or environment variable.
+Use PR #10 head_sha and its push and pull_request Actions as the authoritative SHA and final results for this entry. Continue with site-local day navigation, cross-day absences, notifications, customer recovery, durable refund allocations and the 19-step infrastructure rehearsal. HOLD both launches.
+3683fa1 isolated 52359398192 and 52359407422 and guards 52359398222 and 52359407310 plus smoke 52359398228 passed, overall 6/8.
+
+## 29 December 2026 · Calendar window
+Verified release 69978e5d67a68b08bb0b66458a45b4a37a124526 8/8 and infrastructure acd0bd3d85dba7b54553da42d782aea17bb0ac24 2/2. PR #10 tracks subsequent SHAs and CI. Append step 20 product/calendar-window.pending.sql (6e726fa5d59282fabd2d2c697d3a43060494a3b66b421146b113a9efe1bb8006) after nearby. New guest invoker calendar_window(text,text,text,date,boolean) uses existing site_availability for five days per staff. Local date mode filters by siteLocal and keeps businessDay for locked writes. Cache only positive public slots in memory for five seconds, up to 32 entries. Legacy catalog keeps the old path. Local 57 Node + 12 product + 4 branding checks and all 20 checksums passed.
+Infrastructure still needs 17–20, restore rehearsal, ACL and rate policy. Limit calendar_window by five availability units, not one, before activation. No new dependency, env or scheduled service. Pending overnight shifts, multi-service date navigation, individual rescheduling, notification clocks, automatic reassignment, ledger settlement and account lifecycle. HOLD both launches.

@@ -22,6 +22,14 @@ begin
  assert jsonb_array_length(public.owner_withdrawals())=1;
  assert public.owner_withdrawals(bk)='[]'::jsonb;
  site:=(public.owner_workspace('{"op":"save","kind":"locations","label":"Synthetic test branch","amount":0,"target":0}')#>>'{}')::uuid;
+ begin perform public.owner_operations(jsonb_build_object('op','site_zone','id',site,'zone','CET','version',1));raise exception 'invalid zone accepted';exception when raise_exception then assert sqlerrm='INVALID_ZONE';end;
+ perform public.owner_operations(jsonb_build_object('op','site_zone','id',site,'zone','America/New_York','version',1));
+ assert public.owner_operations('{}')->'clocks'->>site::text='America/New_York';
+ begin perform public.owner_operations(jsonb_build_object('op','site_zone','id',site,'zone','UTC','version',1));raise exception 'stale';exception when raise_exception then assert sqlerrm='STALE_SITE';end;
+ begin perform public.owner_supply(jsonb_build_object('op','weekly','id',site,'staff',st,'weeks',2,'start','2037-03-01T02:30','end','2037-03-01T04:30'));raise exception 'bad recurrence';exception when raise_exception then assert sqlerrm='INVALID_OR_AMBIGUOUS_LOCAL_TIME';end;
+ assert not exists(select from jsonb_array_elements(public.owner_operations('{}')->'shifts') h where h->>'site'=site::text);
+ begin perform public.team_time(jsonb_build_object('op','leave','site',site,'staff',st,'start','2037-11-01T01:30','end','2037-11-01T05:30'));raise exception 'fold';exception when raise_exception then assert sqlerrm='INVALID_OR_AMBIGUOUS_LOCAL_TIME';end;
+ perform public.owner_operations(jsonb_build_object('op','site_zone','id',site,'zone',(public.owner_operations('{}')->>'zone'),'version',2));
  item:=(public.owner_workspace('{"op":"save","kind":"inventory","label":"Synthetic material","amount":4,"target":10}')#>>'{}')::uuid;
  perform public.owner_operations('{"op":"supplier","name":"Synthetic supplier"}');
  select (e->>'id')::uuid into strict v from jsonb_array_elements(public.owner_operations('{}')->'vendors') e where e->>'name'='Synthetic supplier';
@@ -122,6 +130,13 @@ begin
  execute 'set local role anon';
  chosen:=public.site_availability(business_slug,employee_slug,service_slug,'2037-01-05')->0;
  assert (chosen->>'site')::uuid=site and chosen->>'time'='10:00';
+ assert public.get_public_booking_catalog(business_slug)#>>'{business,calendar_window}'='true';
+ assert public.calendar_window(business_slug,employee_slug,service_slug,'2037-01-05',false) @> jsonb_build_array(chosen||'{"businessDay":"2037-01-05"}'::jsonb);
+ payload:=public.calendar_window(business_slug,employee_slug,service_slug,left(chosen->>'siteLocal',10)::date,true);
+ assert payload @> jsonb_build_array(chosen||'{"businessDay":"2037-01-05"}'::jsonb);
+ assert not exists(select from jsonb_array_elements(payload) z where left(z->>'siteLocal',10)<>left(chosen->>'siteLocal',10));
+ assert public.calendar_window('nonexistent',employee_slug,service_slug,'2037-01-05',false)='[]'::jsonb;
+ assert public.calendar_window(business_slug,employee_slug,service_slug,'infinity',true)='[]'::jsonb;
  begin perform public.book_at_site(business_slug,employee_slug,service_slug,'2037-01-05','10:00','Test guest','qa@example.invalid',null,null);raise exception 'wrong site';exception when raise_exception then assert sqlerrm='SITE_CHANGED';end;
  chosen:=public.book_at_site(business_slug,employee_slug,service_slug,'2037-01-05','10:00','Test guest','qa@example.invalid',null,site);
  assert chosen->>'booking_id' is not null;
@@ -234,7 +249,7 @@ begin
  payload:=jsonb_build_object('salon',business_slug,'day','2037-01-05','parts',jsonb_build_array(jsonb_build_object('service',service_slug,'staff',employee_slug),jsonb_build_object('service',service_slug,'staff','qa-second')));
  execute 'set local role anon';
  select a into strict chosen from jsonb_array_elements(public.visit_options(payload)) a where a->>'time'='13:00';
- assert chosen->>'total'='7000';
+ assert chosen->>'total'='7000' and chosen->>'siteLocal'='2037-01-05 13:00';
  payload:=payload||jsonb_build_object('site',site,'time','13:00','prices',chosen->'prices','name','Visit guest','email','visit@example.invalid','accepted',true);
  cap:=(public.reserve_visit(payload)->>'manage_token')::uuid;
  assert public.manage_visit(gen_random_uuid())='{}'::jsonb;
@@ -253,6 +268,15 @@ begin
  assert public.commercial_ops('{}')#>>'{splits,0,bps}'='3000';
  perform public.commercial_ops('{"op":"profile","bio":"Synthetic","latitude":48,"longitude":16}');
  assert public.find_salons('{"city":"QA place"}')#>>'{0,bio}'='Synthetic';
+ assert public.find_nearby('{"city":"QA place","lat":48,"lon":16,"km":1}')#>>'{0,bio}'='Synthetic';
+ assert public.find_nearby('{"city":"QA place","lat":48,"lon":17,"km":1}')='[]'::jsonb;
+ assert public.find_nearby('{"lat":91,"lon":16,"km":500}')='[]'::jsonb;
+ assert public.find_nearby('{"lat":48,"km":500}')='[]'::jsonb;
+ perform public.commercial_ops('{"op":"profile","bio":"Synthetic","latitude":0,"longitude":-179.99}');
+ assert (public.find_nearby('{"city":"QA place","lat":0,"lon":179.99,"km":3}')#>>'{0,km}')::float8 between 2.22 and 2.23;
+ perform public.commercial_ops('{"op":"profile","bio":"Synthetic","latitude":89.999,"longitude":-90}');
+ assert public.find_nearby('{"city":"QA place","lat":89.999,"lon":90,"km":1}')#>>'{0,bio}'='Synthetic';
+ perform public.commercial_ops('{"op":"profile","bio":"Synthetic","latitude":48,"longitude":16}');
  assert public.report_review((public.find_salons('{"city":"QA place"}')#>>'{0,reviews,0,id}')::uuid);
  assert public.commercial_ops('{}')#>>'{replies,0,flagged}'='true';
  perform public.commercial_ops(jsonb_build_object('op','reply','id',public.commercial_ops('{}')#>>'{replies,0,id}','reply','Thank you'));
@@ -299,8 +323,67 @@ begin
  chosen:=public.portal_admin('{"op":"read"}')#>'{variants,0,id}';
  perform public.portal_admin(jsonb_build_object('op','variant','id',chosen,'message','B test'));
  assert public.portal_admin('{"op":"read"}')#>>'{variants,0,variant_b}'='B test';
+ assert not has_function_privilege('anon','public.customer_desk(jsonb)','execute');
+ cap:=(public.portal_admin(jsonb_build_object('op','pass','id',cust))#>>'{}')::uuid;
+ payload:=jsonb_build_object('op','open','token',tok,'code',cap);
+ execute 'set local role anon';
+ cap:=(public.customer_access(payload)#>>'{}')::uuid;
+ begin perform public.customer_access(payload);raise exception 'replay';exception when raise_exception then assert sqlerrm='DENIED';end;
+ chosen:=public.customer_access(jsonb_build_object('op','history','key',cap));
+ assert chosen->'rows' @> jsonb_build_array(jsonb_build_object('id',bk)) and chosen::text not like '%manage_token%';
+ begin perform public.customer_access(jsonb_build_object('op','stop','key',cap));raise exception 'wrong purpose';exception when raise_exception then assert sqlerrm='DENIED';end;
+ execute 'reset role';
+ chosen:=public.business_tools(jsonb_build_object('op','issue','customer',cust,'kind','points','expires',current_date+10,'units',50));
+ payload:=jsonb_build_object('op','request','key',cap,'benefit',chosen,'version',1,'units',5,'booking',bk);
+ assert public.customer_access(payload)='true'::jsonb;
+ begin perform public.customer_access(payload);raise exception 'replay';exception when unique_violation then null;end;
+ assert (select balance from kavelyq_private.benefit where id=(chosen#>>'{}')::uuid)=50;
+ perform public.customer_desk(jsonb_build_object('op','approve_request','id',public.customer_desk('{"op":"read"}')#>>'{0,id}'));
+ assert (select balance from kavelyq_private.benefit where id=(chosen#>>'{}')::uuid)=45;
+ perform public.customer_access(jsonb_build_object('op','logout','key',cap));
+ begin perform public.customer_access(jsonb_build_object('op','history','key',cap));raise exception 'logged out';exception when raise_exception then assert sqlerrm='DENIED';end;
+ -- Force expiry without waiting and check that revocation is immediate after an identity change.
+ cap:=(public.portal_admin(jsonb_build_object('op','pass','id',cust))#>>'{}')::uuid;
+ cap:=(public.customer_access(jsonb_build_object('op','open','token',tok,'code',cap))#>>'{}')::uuid;
+ update kavelyq_private.customer_link set expires=clock_timestamp()-interval '1 second' where customer=cust and purpose='history';
+ begin perform public.customer_access(jsonb_build_object('op','history','key',cap));raise exception 'expired history';exception when raise_exception then assert sqlerrm='DENIED';end;
+ cap:=(public.portal_admin(jsonb_build_object('op','pass','id',cust))#>>'{}')::uuid;
+ cap:=(public.customer_access(jsonb_build_object('op','open','token',tok,'code',cap))#>>'{}')::uuid;
+ update public.customers set email='new-inbox@example.invalid' where id=cust;
+ assert not exists(select from kavelyq_private.customer_link where customer=cust);
+ begin perform public.customer_access(jsonb_build_object('op','history','key',cap));raise exception 'old identity';exception when raise_exception then assert sqlerrm='DENIED';end;
+ update public.customers set marketing_consent=true where id=cust;
+ cap:=(public.customer_desk(jsonb_build_object('op','stop_link','id',cust))#>>'{}')::uuid;
+ execute 'set local role anon';
+ begin perform public.customer_access(jsonb_build_object('op','history','key',cap));raise exception 'wrong purpose';exception when raise_exception then assert sqlerrm='DENIED';end;
+ assert public.customer_access(jsonb_build_object('op','stop','key',cap))='true'::jsonb;
+ execute 'reset role';
+ assert not (select marketing_consent from public.customers where id=cust);
  update public.bookings set customer_id=null where id=bk;
  assert not exists(select from kavelyq_private.feedback where booking=bk);
  assert not exists(select from kavelyq_private.withdrawals where booking=bk);
 end $test$;
+-- A nearest pin beyond the legacy first 100, a hidden pin and an expired pin.
+create temporary table geo_fixture on commit drop as
+ select n,gen_random_uuid() id from generate_series(1,5000) n;
+insert into public.businesses(id,name,public_slug,timezone,currency,subscription_status)
+ select id,'QA Map '||lpad(n::text,5,'0'),'qa-map-'||n,'Europe/Vienna','EUR','active' from geo_fixture;
+insert into kavelyq_private.listing(business_id,city,enabled,latitude,longitude)
+ select id,'Map QA',n<>4999,48,16+greatest(4998-n,0)*0.0001 from geo_fixture;
+insert into kavelyq_private.pilot_terms(business_id,intake,valid_until)
+ select id,'reservation',now()+case when n=5000 then interval '-1 day' else interval '1 day' end from geo_fixture;
+analyze kavelyq_private.listing;
+set local role anon;
+do $geo$
+declare p jsonb:='{"city":"Map QA","lat":48,"lon":16,"km":2}'; rows_found jsonb;
+begin
+ rows_found:=public.find_nearby(p);
+ assert jsonb_array_length(rows_found)=11;
+ assert rows_found#>>'{0,public_slug}'='qa-map-4998';
+ assert rows_found#>>'{10,public_slug}'='qa-map-4988';
+ assert public.find_nearby(p||'{"page":1}'::jsonb)->0=rows_found->10;
+ assert public.find_nearby(p||'{"page":11}'::jsonb)#>>'{0,public_slug}'='qa-map-4888';
+ assert public.find_nearby(p||'{"stars":5}'::jsonb)='[]'::jsonb;
+end $geo$;
+reset role;
 rollback;

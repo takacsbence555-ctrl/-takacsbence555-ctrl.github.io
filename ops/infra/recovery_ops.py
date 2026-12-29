@@ -17,7 +17,7 @@ def verify(data,pins):
         result={}
         for entry in z.infolist():
             name=entry.filename
-            if not re.fullmatch(r'ops[.]dump|profile[.]json|objects/(a|b)/[0-9]+[.]bin',name) or entry.file_size>64000000 or entry.compress_type!=zipfile.ZIP_STORED: raise ValueError('entry')
+            if not re.fullmatch(r'ops[.]dump|profile[.]json|inventory[.]json|objects/(a|b)/[0-9]+[.]bin',name) or entry.file_size>64000000 or entry.compress_type!=zipfile.ZIP_STORED: raise ValueError('entry')
             raw=z.read(entry)
             if digest(raw)!=pins[name]: raise ValueError('digest')
             result[name]=raw
@@ -37,6 +37,10 @@ def rehearse(source):
     for tenant in 'ab':
         for i,n in enumerate([0,1,65535,65536,65537,131073]):
             parts[f'objects/{tenant}/{i}.bin']=hashlib.shake_256(f'{tenant}/{i}'.encode()).digest(n)
+    parts['objects/b/6.bin']=hashlib.shake_256(b'isolated').digest(8*1024*1024)
+    inventory={name:dict(owner=name.split('/')[1],bucket='qa-private',version='v1',public=False,
+                        mime='application/octet-stream',size=len(raw),checksum=digest(raw)) for name,raw in parts.items() if name.startswith('objects/')}
+    parts['inventory.json']=json.dumps(inventory).encode()
     pins={k:digest(v) for k,v in parts.items()}
     for altered in [{**parts,'objects/b/1.bin':b'bad'}, {k:v for k,v in parts.items() if k!='objects/a/0.bin'},
                     {**parts,'../escape':b''},{**parts,'profile.json':b'{}'}]:
@@ -55,9 +59,18 @@ def rehearse(source):
         out=path/'restored.zip'
         assert atomic_decrypt_for_drill(key,download,out)
         payload=verify(out.read_bytes(),pins)
+        assert json.loads(payload['inventory.json'])==inventory
+        for n,m in inventory.items():
+            assert m['owner']==n.split('/')[1] and len(payload[n])==m['size'] and digest(payload[n])==m['checksum'] and not m['public']
         target='qa_restored_'+uuid.uuid4().hex
         db(['createdb','-U','postgres',target])
         try:
+            try:
+                db(['pg_restore','-U','postgres','-d',target,'--single-transaction','--exit-on-error','--clean','--if-exists'],input=payload['ops.dump'][:len(payload['ops.dump'])//2])
+            except subprocess.CalledProcessError:
+                assert query(target,"select to_regclass('kavelyq_private.brevo_inbox') is null and to_regclass('public.bookings') is null")=='t'
+            else: raise AssertionError('short restore accepted')
+            print('PASS interrupted restore atomic rollback before full retry')
             db(['pg_restore','-U','postgres','-d',target,'--single-transaction','--exit-on-error','--clean','--if-exists'],input=payload.pop('ops.dump'))
             assert manifest(target)==before
             query(target,(ROOT/'ops/infra/guest_acl.sql').read_text())
@@ -68,6 +81,6 @@ def rehearse(source):
                 dest.parent.mkdir(parents=True,exist_ok=True)
                 with dest.open('xb') as f:f.write(raw)
                 assert digest(dest.read_bytes())==pins[name]
-            print('PASS optional age restore, 10001 ledger rows, 12 synthetic storage objects, safe profile, guest grants and 4 negative bundles')
+            print('PASS optional age restore, 10001 ledger rows, 13 synthetic storage objects with metadata, safe profile, guest grants and 4 negative bundles')
         finally:
             db(['dropdb','-U','postgres',target])

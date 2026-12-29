@@ -35,7 +35,7 @@ for(let n of ['offers','campaigns','retention','renewals','health']){
  assert.equal((await f(null,ctx)).status,204);
 }
 assert.equal(calls,11);
-console.log('PASS built headers, UI, owner gate and eight ops entrypoints, 11 mock calls. No network.');
+console.log('PASS built headers, UI, owner gate and eight existing ops entrypoints, 11 mock calls. No network.');
 for(const file of ['index.html','app.js','style.css','product-core.js','multi-industry-preview.js','_headers']){
  const data=readFileSync(root+'/app/pilot-dist/'+file,'utf8');
  assert.ok(!/-----BEGIN [A-Z ]*PRIVATE KEY-----|AGE-SECRET-KEY-|sb_secret_|xkeysib-|gh[pousr]_[a-zA-Z0-9]{30,}|SUPABASE_SERVICE_ROLE_KEY|CF_AI_TOKEN|RESEND_API_KEY|SMTP_PASSWORD|whsec_[A-Za-z0-9+/]{20,}/.test(data),"sensitive client material");

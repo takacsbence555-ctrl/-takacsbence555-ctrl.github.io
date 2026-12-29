@@ -1,5 +1,7 @@
 let routeRestoring=true;
 const privateFragment=new URLSearchParams(location.hash.slice(1));
+const stopKey=privateFragment.get('stop_marketing');
+if(stopKey){history.replaceState(null,'',location.pathname+location.search);privateFragment.delete('stop_marketing');}
 const withdrawalToken=privateFragment.get('withdraw_waitlist')||new URLSearchParams(location.search).get('withdraw_waitlist');
 if(withdrawalToken){
  const clean=new URL(location.href);
@@ -106,6 +108,36 @@ const deskLinks={
 function deskButton(id){
  const link=deskLinks[id];return link?'<button type="button" class="secondary" id="deskOpen">'+link[1]+'</button>':'';
 }
+// Reconcile only the visible synthetic EUR window. Never send or store pasted text.
+function compareTestStatement(ledger,text){
+ if(typeof text!=='string'||text.length>24000||!text.trim())throw Error('format');
+ const entries=text.trim().split(/\r?\n/);
+ if(entries.length>200)throw Error('size');
+ const expected=new Map(ledger.map(r=>[r.document.number,r.cents]));
+ if(expected.size!==ledger.length)throw Error('ambiguous');
+ const seen=new Set(),different=[],unknown=[];
+ for(const raw of entries){
+  const pair=/^(TEST-[a-zA-Z0-9-]{1,48});(-?[1-9]\d{0,8})$/.exec(raw.trim());
+  if(!pair||seen.has(pair[1]))throw Error('format');
+  const id=pair[1];seen.add(id);
+  if(!expected.has(id))unknown.push(id);
+  else if(expected.get(id)!==Number(pair[2]))different.push(id);
+  expected.delete(id);
+ }
+ return {missing:[...expected.keys()],different,unknown};
+}
+function testSaleWindow(rows){
+ const remaining=new Map(),groups=new Map();
+ for(const r of rows){
+  if(r.cents>0)remaining.set(r.id,r.cents);
+  const t=groups.get(r.tax_bps)||{gross:0,tax:0};
+  t.gross+=r.cents;t.tax+=r.tax_cents;groups.set(r.tax_bps,t);
+ }
+ for(const r of rows)if(r.cents<0&&remaining.has(r.reference)){
+  remaining.set(r.reference,remaining.get(r.reference)+r.cents);
+ }
+ return {remaining,groups};
+}
 async function openDesk(){
  const [view,title]=deskLinks[state.module],epoch=ownerSessionEpoch,business=ownerDashboardData.business.id;
  openDrawer('<h2>'+title+'</h2><p role="status" id="deskMessage"></p><div id="salonDesk"></div>');
@@ -167,7 +199,7 @@ async function openDesk(){
   }
   if(view==='team'&&d.team?.periods){
    html+='<h3>Leave and cover</h3><p>Cover moves existing visits only. Removing leave does not move them back.</p>'+
-    form('leave',employee+pick('cover','Cover',a.staff,'No existing visits')+input('start','From · '+escape(a.zone),'datetime-local')+input('end','Until · '+escape(a.zone),'datetime-local'),'Record leave')+
+    form('leave',pick('site','Time reference for staff leave',a.sites,'Salon · '+a.zone)+employee+pick('cover','Cover',a.staff,'No existing visits')+input('start','From','datetime-local')+input('end','Until','datetime-local'),'Record leave')+
     d.team.periods.map(l=>form('remove_leave',record(l.id)+'<p>'+label(a.staff,l.staff)+' · '+escape(l.start)+' – '+escape(l.end)+'</p>','Remove leave')).join('');
    if(a.sites.length&&d.team.members.length)html+='<h3>Site supervisors</h3><p>View occupancy and confirm pending appointments only.</p>'+form('delegate',pick('site','Location',a.sites)+pick('member','Staff account',d.team.members),'Grant access');
    html+=d.team.delegates.map(t=>form('revoke',hidden('member',t.member)+hidden('site',t.site)+'<p>'+label(a.sites,t.site)+' · '+escape(t.member)+'</p>','Revoke access')).join('');
@@ -194,11 +226,14 @@ async function openDesk(){
   if(view==='sales'&&ownerDashboardData.business.currency&&ownerDashboardData.business.currency!=='EUR'){
    html='<p role="status">Test checkout is available for EUR salons only. Your existing business currency is unchanged.</p>';
   }else if(view==='sales'){
+   const {remaining,groups}=testSaleWindow(d.ledger);
    const csv=['document;original;date;type;gross_cents;tax_cents;net_cents;bps;currency',...d.ledger.map(r=>[r.document.number,r.document.originalNumber||'',r.created,r.kind,r.cents,r.tax_cents,r.document.net,r.tax_bps,'EUR'].join(';'))].join('\r\n');
    html='<p>TEST ONLY · EUR · No payment, tax invoice or fiscal receipt. Latest 200 sandbox events.</p>'+
+    [...groups].map(([rate,t])=>'<p>'+Number(rate)/100+'% · Gross '+escape(fmt(t.gross))+' · Tax '+escape(fmt(t.tax))+' · Net '+escape(fmt(t.gross-t.tax))+'</p>').join('')+
+    '<details><summary>Compare test statement</summary><label>One test document and signed cents per line, e.g. TEST-1;1200. Synthetic entries only. Checks this window only.<textarea id="testStatement" maxlength="24000" autocomplete="off" spellcheck="false"></textarea></label><button class="secondary" type="button" id="compareTest">Compare locally</button><p role="status" id="comparison"></p></details>'+
     download('sandbox.csv',csv,'Save accounting sample')+form('sale',ref+pick('kind','Operation',['deposit','balance','no_show'])+num('units','Amount in cents',100000000,1)+num('bps','Tax basis points · 100 = 1%',10000),'Simulate transaction')+
     d.ledger.map(r=>'<p>'+escape(r.document.number)+' · '+r.kind+' · EUR '+(r.cents/100).toFixed(2)+' · '+download('simulation.json',JSON.stringify(r.document,null,2),'Save draft')+'</p>'+
-     (r.cents>0?form('sale',record(r.id)+hidden('booking',r.booking)+hidden('kind','refund')+num('units','Refund cents',r.cents,1),'Simulate refund'):'')).join('');
+     (remaining.get(r.id)>0?form('sale',record(r.id)+hidden('booking',r.booking)+hidden('kind','refund')+num('units','Refund cents',remaining.get(r.id),1),'Simulate refund'):'')).join('');
   }
   if(view==='advisor'){
    html='<p>Ask about revenue, rebooking, capacity or inventory. Only the topic and aggregate figures are saved. '+(localChat?'Local chat enabled. Do not enter personal data.':'Questions stay in this browser.')+'</p>'+
@@ -224,6 +259,8 @@ async function openDesk(){
      '<p>'+escape(t.reference)+' · Difference '+escape(fmt(t.received-t.expected))+'</p>')).join('');
    }
    if(view==='benefits'){
+    if(Array.isArray(d.requests))html+=form('stop_link',pick('id','Consenting customer',a.clients),'Create private opt-out link')+
+     d.requests.map(r=>'<p>'+label(a.clients,r.customer)+' · '+escape(r.kind)+' · '+Number(r.units)+' · '+escape(r.booking)+'</p>'+form('approve_request',record(r.id),'Approve redemption')+form('decline_request',record(r.id),'Decline request')).join('');
     html+=form('pass',pick('id','Verified customer',a.clients)+'<p>Verify identity in person first. Share privately. Replaces any unused code.</p>','Issue one-time balance code')+'<h3>Transfers and manual renewals</h3><p>No charge. Renewal issues a new allotment immediately.</p>'+
     d.benefits.filter(t=>t.kind==='gift').map(t=>form('transfer_gift',record(t.id)+hidden('version',t.version)+'<p>From '+label(a.clients,t.customer)+' · '+escape(fmt(t.balance))+'</p>'+pick('customer','Recipient',a.clients.filter(c=>c.id!==t.customer))+num('units','Cents to transfer',t.balance,1),'Transfer credit')).join('')+
     o.memberships.map(t=>form('renew',record(t.id)+hidden('version',t.version)+'<p>'+label(a.clients,t.customer)+' · '+t.issued+' visits · '+escape(t.expires)+'</p>'+input('expires','New expiry','date'),'Renew membership')).join('');
@@ -253,6 +290,16 @@ async function openDesk(){
    }
   }
   box.innerHTML=html;
+  const compare=box.querySelector('#compareTest');
+  if(compare)compare.onclick=()=>{
+   if(!current())return;
+   const field=box.querySelector('#testStatement'),out=box.querySelector('#comparison');
+   try{
+    const diff=compareTestStatement(d.ledger,field.value);
+    out.textContent=Object.entries(diff).filter(([,ids])=>ids.length).map(([k,ids])=>k+' · '+ids.join(', ')).join(' / ')||'Visible test entries match. No settlement verified.';
+   }catch{out.textContent='Use up to 200 unique TEST references with signed whole cents.';}
+   finally{field.value='';}
+  };
   box.dirty=false;box.oninput=()=>{box.dirty=true;};
   if(filter.site&&box.querySelector('[data-op=filter]'))box.querySelector('[data-op=filter] select').value=filter.site;
   box.onsubmit=e=>{
@@ -289,6 +336,14 @@ async function openDesk(){
   if(!current())return;
   busy=true;status.textContent='Checking…';box.setAttribute('aria-busy','true');
   try{
+   if(p?.op==='stop_link'){
+    const code=await ownerRpc('customer_desk',{p});
+    if(current()&&typeof code==='string'){
+     status.textContent='Private opt-out link · '+location.origin+location.pathname+'#stop_marketing='+code;
+     setTimeout(()=>{if(status.textContent.endsWith(code))status.textContent='Link hidden.';},60000);
+    }
+    return;
+   }
    if(p?.op==='pass'){
     const code=await ownerRpc('portal_admin',{p});
     if(current()){
@@ -297,12 +352,13 @@ async function openDesk(){
     }
     return;
    }
-   if(p)await ownerRpc(['maintenance','variant'].includes(p.op)?'portal_admin':['close_count','supplier_return','credit','transfer_gift','renew','split','template','schedule','profile','reply','propose','authorize','execute','reverse'].includes(p.op)?'commercial_ops':['leave','remove_leave','delegate','revoke'].includes(p.op)?'team_time':['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
+   if(p)await ownerRpc(['approve_request','decline_request'].includes(p.op)?'customer_desk':['maintenance','variant'].includes(p.op)?'portal_admin':['close_count','supplier_return','credit','transfer_gift','renew','split','template','schedule','profile','reply','propose','authorize','execute','reverse'].includes(p.op)?'commercial_ops':['leave','remove_leave','delegate','revoke'].includes(p.op)?'team_time':['resource','bundle','offer','partial','waste','count','return'].includes(p.op)?'salon_desk':'business_tools',{p});
    if(!current())return;
    const a=await ownerRpc('salon_desk',{p:filter});
    if(!current())return;
    const d=await ownerRpc('business_tools',{p:{}});
    if(!current()||a?.business!==business||d?.business!==business)throw Error();
+   if(view==='benefits'){try{d.requests=await ownerRpc('customer_desk',{p:{op:'read'}});}catch{d.requests=null;}}
    if(view==='team'){try{d.team=await ownerRpc('team_time',{p:{op:'read'}});}catch{}}
    if(!current())return;
    const ops=await ownerRpc('commercial_ops',{p:{}});
@@ -1487,6 +1543,7 @@ let drawerRevision = 0;
 function openDrawer(h) {
   clearTimeout($('#salonDesk')?.processTimer);
   drawerRevision++;
+  $('#historyRows')?.endSession?.();
   drawerReturnFocus=document.activeElement;
   $("#drawerContent").innerHTML = h;
   $("#drawer").classList.remove("hidden");
@@ -1498,8 +1555,13 @@ function openDrawer(h) {
 function closeDrawer() {
   clearTimeout($('#salonDesk')?.processTimer);
   drawerRevision++;
+  $('#historyRows')?.endSession?.();
   $("#drawer").classList.add("hidden");
   $("#overlay").classList.add("hidden");
+  if($('#salonSearch')&&$('#salesEntry')?.dataset.directoryCover==='true'){
+   const cover=$('#salesEntry');delete cover.dataset.directoryCover;
+   if(!ownerAccessToken){cover.classList.remove('hidden');cover.querySelector('a[href="?view=directory"]')?.focus();return;}
+  }
   if(drawerReturnFocus?.isConnected)drawerReturnFocus.focus();
 }
 function appointment() {
@@ -1884,45 +1946,97 @@ async function supabaseRpc(fn,params){
 function selectedStaffSlug(){return STAFF_SLUGS[state.barber]||null}
 function selectedServiceSlug(){return SERVICE_SLUGS[state.service]||null}
 let siteBooking=false,selectedSiteSlot=null,availabilitySequence=0, slotStaffMap={}, selectedBookingStaffSlug=null,bookingCatalogReady=false,bookingCancellationPolicy="";
+function slotSummary(){
+ const slot=selectedSiteSlot;
+ const alternate=slot?.siteLocal&&slot.siteZone&&slot.siteZone!==bookingTimeZone;
+ return bookingDate+' · '+state.time+(alternate?' '+bookingTimeZone+' · '+slot.siteLocal+' '+slot.siteZone:'')+(slot?.label?' · '+slot.label:'');
+}
+let calendarWindow=false;
+const availabilityCache=new Map();
+function attachSiteDay(){
+ const strip=$('#bookStep3 .date-strip');
+ if(!strip||$('#siteDate'))return;
+ const de=state.guestLang!=='EN';
+ const control=document.createElement('div');
+ control.innerHTML='<label for="siteDate">'+(de?'Datum je Standort (Ortszeit)':'Date in each location’s local time')+'</label> <input type="date" id="siteDate" min="2000-01-01" max="2100-12-31"> <button type="button" class="secondary">'+(de?'Geschäftskalender':'Business calendar')+'</button>';
+ strip.before(control);
+ const input=control.querySelector('input');
+ const refresh=()=>{
+  strip.hidden=!!input.value;
+  strip.style.display=input.value?'none':'';
+  bookingDate=strip.querySelector('button.active')?.dataset.date||viennaISODate();
+  void refreshLiveAvailability();
+ };
+ input.onchange=refresh;
+ control.querySelector('button').onclick=()=>{input.value='';refresh();strip.querySelector('button.active')?.focus();};
+}
+async function windowSlots(staff,service,start,local){
+ const p={p_business_slug:BOOKING_BUSINESS,p_staff_slug:staff,p_service_slug:service,p_date:start,p_local:local};
+ const key=JSON.stringify(p),cached=availabilityCache.get(key);
+ if(cached&&cached.until>Date.now())return cached.slots;
+ const slots=await supabaseRpc('calendar_window',p);
+ if(!Array.isArray(slots)||slots.some(x=>!x.businessDay||!x.time||(local&&x.siteLocal?.slice(0,10)!==start)))throw Error('CALENDAR_RESPONSE');
+ if(availabilityCache.size>=32)availabilityCache.delete(availabilityCache.keys().next().value);
+ if(slots.length)availabilityCache.set(key,{slots,until:Date.now()+5000});
+ return slots;
+}
 async function refreshLiveAvailability(){
   if(!bookingCatalogReady||!state.service||!state.barber)return;
   const sequence=++availabilitySequence, serviceSlug=selectedServiceSlug(), barber=state.barber;
   const buttons=$$(".date-strip button"),grid=$("#booking .slot-grid");if(!grid)return;
-  grid.innerHTML='<span class="muted">Loading available times…</span>';
-  state.time="";selectedBookingStaffSlug=null;bookRefresh();
+  grid.setAttribute("role","status");grid.innerHTML='<span class="muted">Loading available times…</span>';
+  state.time="";selectedBookingStaffSlug=null;selectedSiteSlot=null;$("#sumTime").textContent="—";bookRefresh();
   try{
     const staffSlugs=barber==="First available"?Object.values(STAFF_SLUGS):[selectedStaffSlug()];
-    const results=await Promise.all(buttons.map(async b=>{
-      const date=b.dataset.date;
-      const staffSlots=await Promise.all(staffSlugs.map(async staff=>{
-       const p={p_business_slug:BOOKING_BUSINESS,p_staff_slug:staff,p_service_slug:serviceSlug,p_date:date};
+    // Limit requests per refresh and preserve staff priority regardless of response order.
+    const localDate=calendarWindow&&$('#siteDate')?.value;
+    const days=localDate?[{date:localDate,staffSlots:[]}]:Array.from(buttons,b=>({date:b.dataset.date,staffSlots:[]}));
+    const jobs=(calendarWindow?days.slice(0,1):days).flatMap(day=>staffSlugs.map((staff,index)=>({day,staff,index})));
+    let next=0,failed=false;
+    async function worker(){
+     while(sequence===availabilitySequence&&!failed&&next<jobs.length){
+      const {day,staff,index}=jobs[next++];
+      const p={p_business_slug:BOOKING_BUSINESS,p_staff_slug:staff,p_service_slug:serviceSlug,p_date:day.date};
+      try{
+       if(calendarWindow){
+        const all=await windowSlots(staff,serviceSlug,days[0].date,!!localDate);
+        for(const target of days)target.staffSlots[index]={staff,slots:localDate?all:all.filter(x=>x.businessDay===target.date)};
+        continue;
+       }
        const slots=!siteBooking?(await supabaseRpc('get_public_availability',p)||[]).map(time=>({time})):await supabaseRpc('site_availability',p);
-       return {staff,slots};
-      }));
+       day.staffSlots[index]={staff,slots};
+      }catch(error){failed=true;throw error;}
+     }
+    }
+    await Promise.all(Array.from({length:Math.min(4,jobs.length)},worker));
+    if(sequence!==availabilitySequence)return;
+    const results=days.map(({date,staffSlots})=>{
       const map={},options=new Map();
       staffSlots.forEach(x=>x.slots.forEach(o=>{
-       const key=o.time+'|'+(o.site||'');
+       const key=(o.businessDay||date)+'|'+o.time+'|'+(o.site||'');
        if(!options.has(key))options.set(key,{...o,staff:x.staff});
        if(!map[o.time])map[o.time]=x.staff;
       }));
-      return {date,map,times:[...options.values()].sort((a,b)=>a.time.localeCompare(b.time))};
-    }));
-    if(sequence!==availabilitySequence)return;
-    results.forEach((r,i)=>{buttons[i].classList.toggle("has-slots",!!r.times.length);buttons[i].classList.toggle("active",r.date===bookingDate)});
-    const chosen=results.find(r=>r.date===bookingDate);slotStaffMap=chosen?.map||{};
+      return {date,map,times:[...options.values()].sort((a,b)=>localDate?a.siteLocal.localeCompare(b.siteLocal):a.time.localeCompare(b.time))};
+    });
+    if(!localDate)results.forEach((r,i)=>{buttons[i].classList.toggle("has-slots",!!r.times.length);buttons[i].classList.toggle("active",r.date===bookingDate)});
+    const chosen=localDate?results[0]:results.find(r=>r.date===bookingDate);slotStaffMap=chosen?.map||{};
     if(!chosen?.times.length){grid.innerHTML='<span class="muted">No available times on this day. Choose another date.</span>';return;}
-    grid.innerHTML=chosen.times.map((o,i)=>'<button data-time="'+escLive(o.time)+'" data-option="'+i+'">'+escLive(o.time)+(o.label?' · '+escLive(o.label):'')+(Number.isInteger(o.cents)?' · '+escLive(money(o.cents/100)):'')+'</button>').join("");
+    grid.innerHTML=chosen.times.map((o,i)=>'<button data-time="'+escLive(o.time)+'" data-option="'+i+'">'+(localDate?escLive(o.siteLocal+' '+o.siteZone):escLive(o.time)+(o.siteLocal&&o.siteZone!==bookingTimeZone?' · '+escLive(o.siteLocal+' '+o.siteZone):''))+(o.label?' · '+escLive(o.label):'')+(Number.isInteger(o.cents)?' · '+escLive(money(o.cents/100)):'')+'</button>').join("");
     $$("[data-time]",grid).forEach(b=>b.onclick=()=>{
+      if(sequence!==availabilitySequence||!b.isConnected||chosen.date!==(localDate||bookingDate))return;
       state.time=b.dataset.time;selectedSiteSlot=chosen.times[Number(b.dataset.option)];
+      if(localDate)bookingDate=selectedSiteSlot.businessDay;
       if(Number.isInteger(selectedSiteSlot?.cents)){state.price=selectedSiteSlot.cents/100;$('#sumPrice').textContent=money(state.price);}
       if(barber==="First available"){selectedBookingStaffSlug=selectedSiteSlot?.staff||slotStaffMap[state.time]||null;const name=Object.keys(STAFF_SLUGS).find(k=>STAFF_SLUGS[k]===selectedBookingStaffSlug);$("#sumBarber").textContent=name?("First available · "+name):"First available";}else selectedBookingStaffSlug=selectedStaffSlug();
-      $("#sumTime").textContent=bookingDate+" · "+state.time+(selectedSiteSlot?.label?' · '+selectedSiteSlot.label:'');
+      $("#sumTime").textContent=slotSummary();
       state.bookStep=4;bookRefresh();bookingChoiceConfirm(state.time+" selected");
     });
   }catch(e){if(sequence!==availabilitySequence)return;grid.innerHTML='<span class="muted">Availability could not be loaded. Please try again.</span>';}
 }
 async function createLiveBooking(guestName,guestPhone,guestEmail){
   if(!bookingCatalogReady||!selectedServiceSlug()||!selectedBookingStaffSlug)throw new Error("SELECTION_EXPIRED");
+  availabilityCache.clear();
   const quoted=siteBooking&&Number.isInteger(selectedSiteSlot?.cents);
   return await supabaseRpc(!siteBooking?"create_public_booking_local_v2":quoted?"book_quoted":"book_at_site",{...(quoted?{p_cents:selectedSiteSlot.cents}:{}),...(!siteBooking?{}:{p_site:selectedSiteSlot?.site||null}),p_business_slug:BOOKING_BUSINESS,p_staff_slug:(selectedBookingStaffSlug||selectedStaffSlug()),p_service_slug:selectedServiceSlug(),p_date:bookingDate,p_time:state.time+":00",p_display_name:guestName,p_email:guestEmail||null,p_phone:guestPhone});
 }
@@ -2229,6 +2343,7 @@ function bookRefresh() {
 function bindBookingChoices(){
 $$("[data-service]").forEach(b => b.onclick = () => {
   $$("[data-service]").forEach(x => x.classList.remove("selected"));
+  availabilitySequence++;selectedSiteSlot=null;selectedBookingStaffSlug=null;
   b.classList.add("selected"); state.service=b.dataset.service; state.price=+b.dataset.price; state.barber=""; state.time=""; $("#sumBarber").textContent=$("#sumTime").textContent="—";
   const ss=$("#sumService"),sp=$("#sumPrice");if(ss)ss.textContent=state.service;if(sp)sp.textContent=money(state.price);
   bookingChoiceConfirm(state.service+" selected"); state.bookStep=2; bookRefresh();
@@ -2248,7 +2363,16 @@ $$("[data-time]").forEach(b => b.onclick = () => {
   b.classList.add("selected"); state.time=b.dataset.time; $("#sumTime").textContent="Demo date · "+state.time;
   bookingChoiceConfirm(state.time+" selected"); state.bookStep=4; bookRefresh();
 });
-$$(".date-strip button").forEach((b,i)=>{b.dataset.date=viennaISODate(i);const d=new Date(b.dataset.date+"T12:00:00Z");const locale=state.guestLang==="EN"?"en-GB":"de-AT";const sm=b.querySelector("small"),bb=b.querySelector("b");if(sm)sm.textContent=new Intl.DateTimeFormat(locale,{weekday:"short",timeZone:bookingTimeZone}).format(d).toUpperCase();if(bb)bb.textContent=new Intl.DateTimeFormat(locale,{day:"2-digit",timeZone:bookingTimeZone}).format(d);b.onclick=async()=>{if(b.disabled)return;$$(".date-strip button").forEach(x=>x.classList.remove("active"));b.classList.add("active");bookingDate=b.dataset.date;state.time=null;const st=$("#sumTime");if(st)st.textContent="—";await refreshLiveAvailability();bookRefresh();};});
+// The ISO date already belongs to the business calendar. Format its fields without a second zone conversion.
+function displayBookingDay(button,date,locale){
+ const day=new Date(date+'T12:00:00Z');
+ if(!Number.isFinite(day.getTime()))return;
+ button.dataset.date=date;
+ const label=button.querySelector('small'),number=button.querySelector('b');
+ if(label)label.textContent=new Intl.DateTimeFormat(locale,{weekday:'short',timeZone:'UTC'}).format(day).toUpperCase();
+ if(number)number.textContent=date.slice(-2);
+}
+$$(".date-strip button").forEach((b,i)=>{displayBookingDay(b,viennaISODate(i),state.guestLang==="EN"?"en-GB":"de-AT");b.onclick=async()=>{if(b.disabled)return;$$(".date-strip button").forEach(x=>x.classList.remove("active"));b.classList.add("active");bookingDate=b.dataset.date;state.time=null;const st=$("#sumTime");if(st)st.textContent="—";await refreshLiveAvailability();bookRefresh();};});
 if($("#bookBack")) $("#bookBack").onclick = () => {
   if (state.bookStep > 1) {
     state.bookStep--;
@@ -2361,9 +2485,40 @@ async function openGuestBookingManager(){
   void groupControls(token);void guestRights(token,x);const field=$('#guestManageDate');field.value=formatDateTimeLocalInZone(x.starts_at,x.timezone).slice(0,10);field.min=formatDateTimeLocalInZone(new Date().toISOString(),x.timezone).slice(0,10);
  }catch(e){toast("Could not open booking","The management link may no longer be valid.");}
 }
+let slotRequest=0;
 async function loadGuestManageSlots(){
- const token=state.guestManageToken||state.guestBooking?.manageToken,date=$("#guestManageDate")?.value;if(!token||!date)return toast("Choose a date");
- try{const slots=await supabaseRpc("get_public_manage_availability",{p_token:token,p_date:date});const box=$("#guestManageSlots");box.innerHTML=(slots||[]).length?(slots||[]).map(t=>'<button data-manage-time="'+t+'">'+t+'</button>').join(""):'<span class="muted">No available times</span>';$$("[data-manage-time]",box).forEach(b=>b.onclick=async()=>{try{await supabaseRpc("reschedule_public_booking_local",{p_token:token,p_date:date,p_time:b.dataset.manageTime+":00"});if(state.guestBooking?.manageToken===token){state.guestBooking.time=b.dataset.manageTime;state.guestBooking.date=date;}saveDemoState();syncGuestBookingSummary();closeDrawer();toast("Booking rescheduled","Your appointment was updated.");}catch(e){toast("Could not reschedule","That time may no longer be available.");}});}catch(e){toast("Could not load times");}
+ const token=state.guestManageToken||state.guestBooking?.manageToken;
+ const field=$("#guestManageDate"),box=$("#guestManageSlots"),date=field?.value;
+ if(!token||!date||!box)return toast("Choose a date");
+ if(field.disabled||field.hidden)return;
+ const revision=drawerRevision,request=++slotRequest;
+ const current=()=>request===slotRequest&&revision===drawerRevision&&field.isConnected&&!field.hidden&&field.value===date&&token===(state.guestManageToken||state.guestBooking?.manageToken);
+ field.oninput=()=>{slotRequest++;box.replaceChildren();};
+ box.setAttribute('role','status');box.textContent='Checking…';
+ try{
+  const slots=await supabaseRpc("get_public_manage_availability",{p_token:token,p_date:date});
+  if(!current())return;
+  box.replaceChildren();
+  for(const time of slots||[]){
+   if(typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))continue;
+   const button=document.createElement('button');
+   button.type='button';button.textContent=time;button.dataset.manageTime=time;box.append(button);
+   button.onclick=async()=>{
+    if(!current()||field.disabled)return;
+    const controls=[field,...box.querySelectorAll('button'),...document.querySelectorAll('[data-action="guest-self-cancel"],[data-action="guest-load-slots"]')].filter(el=>!el.disabled);
+    controls.forEach(el=>el.disabled=true);
+    try{
+     await supabaseRpc("reschedule_public_booking_local",{p_token:token,p_date:date,p_time:time+":00"});
+     if(state.guestBooking?.manageToken===token){state.guestBooking.time=time;state.guestBooking.date=date;}
+     if(!current())return;
+     saveDemoState();syncGuestBookingSummary();closeDrawer();toast("Booking rescheduled","Your appointment was updated.");
+    }catch{
+     if(current()){box.textContent='Change not confirmed. Refresh the booking before retrying.';toast("Could not reschedule","That time may no longer be available.");}
+    }finally{controls.forEach(el=>el.disabled=false);}
+   };
+  }
+  if(!box.childElementCount)box.textContent='No available times';
+ }catch{if(current())box.textContent='Could not load times';}
 }
 async function cancelGuestBooking(){
  const token=state.guestManageToken||state.guestBooking?.manageToken;if(!token)return;
@@ -2391,7 +2546,7 @@ function applyGuestLanguage(){
  const descriptions=['Consultation, cut & styling · 45 min','Precise fade & finish · 50 min','Complete grooming · 60 min','Contour, hot towel & care · 30 min'];
  if(BOOKING_BUSINESS==='demo-studio')$$('.service-card small').forEach((n,i)=>{if(descriptions[i])n.textContent=descriptions[i]});
  $$('[data-action="repeat-cut"]').forEach((b,i)=>b.textContent=i===0?'↻ Repeat your last cut':'Book again');
- $$('.date-strip button').forEach(b=>{const d=new Date(b.dataset.date+'T12:00:00Z');if(!Number.isNaN(d.getTime())){const n=b.querySelector('small');if(n)n.textContent=new Intl.DateTimeFormat('en-GB',{weekday:'short',timeZone:bookingTimeZone}).format(d).toUpperCase();}});
+ $$('.date-strip button').forEach(b=>displayBookingDay(b,b.dataset.date,'en-GB'));
  $$(".lang [data-lang]").forEach(x=>x.classList.toggle("active",x.dataset.lang==="EN"));
  syncGuestBookingSummary();
 }
@@ -2424,7 +2579,7 @@ function restoreRoute(){
     const d=JSON.parse(sessionStorage.getItem('kavelyq-booking-draft')||'null');
     if(d&&d.business===BOOKING_BUSINESS){selectedSiteSlot=d.selectedSiteSlot||null;selectedBookingStaffSlug=d.staffSlug||STAFF_SLUGS[d.barber]||null;state.service=d.service||'';state.price=Number(d.price)||0;state.barber=d.barber||'';state.time=d.time||'';bookingDate=d.date>=viennaISODate()?d.date:viennaISODate();if(d.date<viennaISODate()){state.time="";selectedBookingStaffSlug=null;}}
     state.bookStep=Math.min(Math.max(1,Number(q.get('step'))||1),state.time?4:state.barber?3:state.service?2:1);
-    $('#sumService').textContent=state.service||'—';$('#sumBarber').textContent=state.barber||'—';$('#sumPrice').textContent=state.service?money(state.price):'—';$('#sumTime').textContent=state.time?bookingDate+' · '+state.time:'—';
+    $('#sumService').textContent=state.service||'—';$('#sumBarber').textContent=state.barber||'—';$('#sumPrice').textContent=state.service?money(state.price):'—';$('#sumTime').textContent=state.time?slotSummary():'—';
     if(q.get('completed')==='1'&&state.guestBooking?.id){$('#bookingSuccess').classList.remove('hidden');$('#bookActions').classList.add('hidden');}
     bookRefresh();if(state.bookStep===3)refreshLiveAvailability();
   }
@@ -2451,10 +2606,10 @@ async function loadBookingCatalog(){
  try{
   const c=await supabaseRpc('get_public_booking_catalog',{p_business_slug:BOOKING_BUSINESS});
   if(!c || !c.business || !Array.isArray(c.services) || !Array.isArray(c.staff))throw new Error("CATALOG_UNAVAILABLE");
-  siteBooking=c.business.site_booking===true;renderBookingLegalLinks(c.business);
+  siteBooking=c.business.site_booking===true;calendarWindow=siteBooking&&c.business.calendar_window===true;if(calendarWindow)attachSiteDay();renderBookingLegalLinks(c.business);
   bookingCatalogReady=true;bookingBusinessType=c.business.business_type||"barber";bookingIsDemo=!!c.business.is_demo||BOOKING_BUSINESS==="demo-studio";supabaseRpc('get_public_branding',{p_business_slug:BOOKING_BUSINESS}).then(c=>{if(c)applyBookingBranding(c)}).catch(()=>{});
   bookingCurrency=c.business.currency||'EUR';bookingCancellationPolicy='Cancellation window: '+(c.business.cancellation_window_hours??24)+' hours. '+(c.business.no_show_policy||'Contact the business for its policy.');bookingTimeZone=c.business?.timezone||"Europe/Vienna";if(bookingDate<viennaISODate())bookingDate=viennaISODate();
-  $$(".date-strip button").forEach((b,i)=>{b.dataset.date=viennaISODate(i);const d=new Date(b.dataset.date+"T12:00:00Z");b.querySelector("b").textContent=new Intl.DateTimeFormat("en-GB",{day:"2-digit",timeZone:bookingTimeZone}).format(d)});
+  $$(".date-strip button").forEach((b,i)=>displayBookingDay(b,viennaISODate(i),state.guestLang==='EN'?'en-GB':'de-AT'));
   $("#bookStep3 .section-title .muted").textContent=bookingTimeZone;
   if(state.guestBooking?.manageToken){try{const saved=await supabaseRpc("get_public_booking_manage",{p_token:state.guestBooking.manageToken});if(saved)syncGuestBookingSummary(saved);else throw new Error("BOOKING_NOT_FOUND");}catch{$("#bookingSuccess")?.classList.add("hidden");state.bookStep=1;toast("Booking status unavailable","Open your private management link or retry.");}}
   c.services.forEach(x=>SERVICE_SLUGS[x.name]=x.public_slug);c.staff.forEach(x=>STAFF_SLUGS[x.display_name]=x.public_slug);
@@ -2570,21 +2725,22 @@ async function renderOperations(host,kind,items,active,reload){
  catch{if(active()&&host.isConnected)status.textContent='Operations unavailable. Check access and database version.';return;}
  if(!active()||!host.isConnected)return;
  const opts=rows=>rows.map(r=>'<option value="'+escLive(r.id)+'">'+escLive(r.name||r.label)+'</option>').join('');
- const local=d=>escLive(new Date(d).toLocaleString('en-GB',{timeZone:data.zone}));
+ const local=(d,site)=>escLive(new Date(d).toLocaleString('en-GB',{timeZone:data.clocks?.[site]||data.zone}));
  const send=(op,label)=>'<button type="submit" class="secondary" value="'+op+'">'+label+'</button>';
  const select=(label,key,rows)=>'<label>'+label+'<select required name="'+key+'">'+opts(rows)+'</select></label>';
- const sites=items.filter(x=>x.kind==='locations'),stock=items.filter(x=>x.kind==='inventory');
+ const sites=items.filter(x=>x.kind==='locations').map(x=>({...x,label:x.label+(data.clocks?.[x.id]?' · '+data.clocks[x.id]:'')})),stock=items.filter(x=>x.kind==='inventory');
  let html='';
  if(kind==='locations'){
   html='<h3>Site calendar · '+escLive(data.zone)+'</h3><p>Shifts assign whole appointments. Unassigned hours remain at the main salon.</p>';
+  if(data.owner&&data.clocks&&sites.length)html+='<p>Enter shifts and repeats in the selected site’s local time. Repeated or skipped clock times are rejected. Remove future shifts before changing a zone.</p>'+sites.map(x=>'<form><input type="hidden" name="id" value="'+escLive(x.id)+'"><label>'+escLive(x.label)+' · IANA time zone<input required name="zone" maxlength="64" value="'+escLive(data.clocks[x.id]||data.zone)+'" placeholder="Europe/Vienna"></label>'+send('site_zone','Save time zone')+'</form>').join('');
   if(data.owner&&sites.length&&data.staff.length)html+='<form>'+select('Location','id',sites)+select('Team member','staff',data.staff)+'<label>Starts<input name="start" type="datetime-local" required></label><label>Ends<input name="end" type="datetime-local" required></label>'+send('shift','Schedule shift')+'</form>';
   if(data.owner&&sites.length&&data.members?.length){
    html+='<h4>Read-only staff access</h4><p>Staff can see team shifts at assigned sites. Verify the account reference before granting access.</p>'+
     data.members.map(member=>'<form><p>'+escLive(member.id)+'</p><input type="hidden" name="staff" value="'+escLive(member.id)+'">'+select('Site access','id',sites.map(x=>({...x,label:x.label+(member.sites.includes(x.id)?' · allowed':' · hidden')})))+send('allow','Grant schedule access')+send('deny','Revoke schedule access')+'</form>').join('');
   }
   html+='<label>Show location<select id="calendarSite"><option value="">All sites</option>'+opts(sites)+'</select></label>'+
-   data.shifts.map(h=>'<div data-shift-site="'+escLive(h.site)+'"><h4>'+escLive(h.label)+' · '+escLive(h.display_name)+'</h4><p>'+local(h.begins)+' – '+local(h.finishes)+'</p>'+
-   h.slots.map(x=>'<p>'+local(x.start)+' – '+local(x.end)+' · '+escLive(x.status)+'</p>').join('')+
+   data.shifts.map(h=>'<div data-shift-site="'+escLive(h.site)+'"><h4>'+escLive(h.label)+' · '+escLive(h.display_name)+' · '+escLive(data.clocks?.[h.site]||data.zone)+'</h4><p>'+local(h.begins,h.site)+' – '+local(h.finishes,h.site)+'</p>'+
+   h.slots.map(x=>'<p>'+local(x.start,h.site)+' – '+local(x.end,h.site)+' · '+escLive(x.status)+'</p>').join('')+
    (data.owner&&!h.slots.length&&new Date(h.begins)>new Date()?'<form><input type="hidden" name="id" value="'+escLive(h.id)+'">'+send('remove','Remove shift')+'</form>':'')+'</div>').join('');
  }else{
   html='<h3>Suppliers and materials</h3>'+(data.owner?'<form><label>Supplier name<input name="name" maxlength="80" required></label>'+send('supplier','Add supplier')+'</form>':'');
@@ -2631,7 +2787,7 @@ async function renderOperations(host,kind,items,active,reload){
  host.onsubmit=async e=>{
   e.preventDefault();if(!active()||saving)return;
   const p=Object.fromEntries(new FormData(e.target));p.op=e.submitter?.value||e.target.querySelector('button').value;
-  p.targetVersion=stock.find(r=>r.id===p.destination)?.version;p.version=stock.find(r=>r.id===p.id)?.version;
+  p.targetVersion=stock.find(r=>r.id===p.destination)?.version;p.version=(p.op==='site_zone'?sites:stock).find(r=>r.id===p.id)?.version;
   saving=true;status.textContent='Saving…';
   try{await ownerRpc(['weekly','seats','details','material','order','accept','void','recipe'].includes(p.op)?'owner_supply':'owner_operations',{p});if(active()&&host.isConnected)await reload();}
   catch{status.textContent='Not confirmed. Check availability, permissions, stock and booking reference. Reload before retrying.';}
@@ -2641,9 +2797,65 @@ async function renderOperations(host,kind,items,active,reload){
 function withdrawalText(r){
  return ['Eingangsbestätigung / Withdrawal receipt','Hiermit widerrufe ich den Vertrag. / I withdraw from the contract.', 'Name: '+r.name,'Vertrag / Contract: '+r.booking,'Bestätigung an / Send receipt to: '+r.email,'Eingang / Received: '+r.received].join('\n');
 }
+async function customerHistory(key){
+ openDrawer('<h2>My appointments</h2><p>Private session · ten minutes. Gift amounts use cents. A request requires salon approval.</p><button class="secondary" id="endHistory">Sign out</button><p role="status" id="historyState"></p><section id="historyRows"></section>');
+ const revision=drawerRevision,box=$('#historyRows'),status=$('#historyState'),current=()=>revision===drawerRevision&&!!key;
+ const call=p=>supabaseRpc('customer_access',{p:{...p,key}});
+ const end=()=>{
+  if(!key)return;
+  void call({op:'logout'}).catch(()=>{});
+  window.removeEventListener('pagehide',end);
+  key=null;box.replaceChildren();status.textContent='Session closed.';clearTimeout(timer);
+  if(revision===drawerRevision)closeDrawer();
+ };
+ const timer=setTimeout(end,600000);
+ window.addEventListener('pagehide',end,{once:true});
+ $('#endHistory').onclick=end;
+ box.endSession=end;
+ let historyPage=0;
+ async function page(cursor={}){
+  const request=++historyPage;
+  status.textContent='Loading…';
+  try{
+   const {rows,credits}=await call({op:'history',...cursor});
+   if(!current()||request!==historyPage)return;
+   box.replaceChildren();status.textContent=rows.length?'':'No appointments.';
+   for(const row of rows.slice(0,20)){
+    const article=document.createElement('article');
+    const date=new Date(row.starts_at).toLocaleString('en-GB',{timeZone:row.zone});
+    article.textContent=date+' · '+row.zone+' · '+row.name+' · '+row.status;
+    box.append(article);
+    if(row.status!=='completed'||!credits.length)continue;
+    const f=document.createElement('form');
+    f.innerHTML='<label>Benefit<select name="credit"></select></label><label>Units or gift cents<input type="number" name="units" required min="1" value="1"></label><button class="secondary">Request redemption</button><output></output>';
+    const sel=f.elements.credit,button=f.querySelector('button'),out=f.querySelector('output');
+    credits.forEach((c,i)=>sel.add(new Option(c.kind+' · '+c.balance+' · '+c.expires,String(i))));
+    sel.onchange=()=>{const c=credits[sel.selectedIndex];f.elements.units.max=['package','membership'].includes(c.kind)?1:c.balance;};
+    sel.onchange();
+    f.onsubmit=async e=>{
+     e.preventDefault();if(!current()||button.disabled)return;
+     const c=credits[sel.selectedIndex];button.disabled=true;
+     try{
+      if(await call({op:'request',booking:row.id,benefit:c.id,version:c.version,units:Number(f.elements.units.value)})!==true)throw Error();
+      out.textContent='Awaiting salon approval. No balance deducted.';
+     }catch{out.textContent='Not confirmed. Check eligibility or a pending request.';button.disabled=false;}
+    };
+    article.append(f);
+   }
+   if(rows.length>20){
+    const more=document.createElement('button');more.className='secondary';more.textContent='Older appointments';
+    more.onclick=()=>{more.disabled=true;void page({before:rows[19].starts_at,last:rows[19].id});};box.append(more);
+   }
+   if(cursor.last){
+    const latest=document.createElement('button');latest.textContent='Latest appointments';latest.onclick=()=>page();box.append(latest);
+   }
+  }catch{if(current()&&request===historyPage){box.replaceChildren();status.textContent='History unavailable. Verify access again.';}}
+ }
+ await page();
+}
 function benefitPortal(parent,token,completed){
  const form=document.createElement('form');
- form.innerHTML='<label>Private code from your salon<input required autocomplete="off" name="code" maxlength="36" minlength="36"></label><button class="secondary" value="balances">View balances</button><button class="secondary" value="unsubscribe">Stop marketing and view balances</button>'+(completed?'<button class="secondary" value="appeal" formnovalidate>Request another review of a hidden rating</button>':'')+'<p role="status"></p>';
+ form.innerHTML='<label>Private code from your salon<input required autocomplete="off" name="code" maxlength="36" minlength="36"></label><button class="secondary" value="balances">View balances</button><button class="secondary" value="open">History and redemption requests</button><button class="secondary" value="unsubscribe">Stop marketing and view balances</button>'+(completed?'<button class="secondary" value="appeal" formnovalidate>Request another review of a hidden rating</button>':'')+'<p role="status"></p>';
  parent.append(form);
  const status=form.querySelector('p');
  form.onsubmit=async e=>{
@@ -2651,6 +2863,13 @@ function benefitPortal(parent,token,completed){
   const op=e.submitter?.value||'balances',code=form.elements.code.value.trim();
   form.setAttribute('aria-busy','true');status.textContent='Checking…';form.reset();
   try{
+   if(op==='open'){
+    const revision=drawerRevision,key=await supabaseRpc('customer_access',{p:{op,token,code}});
+    if(typeof key!=='string'||!key)throw Error();
+    if(revision===drawerRevision&&form.isConnected)await customerHistory(key);
+    else void supabaseRpc('customer_access',{p:{op:'logout',key}}).catch(()=>{});
+    return;
+   }
    const result=await supabaseRpc('portal_guest',{p_token:token,p:op==='appeal'?{op}:{op,code}});
    status.textContent=op==='appeal'?(result?'Appeal submitted.':'No eligible rating.'):(op==='unsubscribe'?'Marketing stopped. ':'')+(result.map(r=>r.kind+' · '+(r.kind==='gift'?money(r.balance/100):r.balance)+' · '+r.expires).join(' / ')||'No active benefits.');
   }catch{status.textContent='Not confirmed. Check your link and request a fresh code from the salon.';}
@@ -2968,7 +3187,7 @@ async function openIntelligenceReview(){
  $$('[data-approve-draft]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await ownerRpc('owner_approve_business_action',{p_id:b.dataset.approveDraft});if(current())await openIntelligenceReview();}catch{if(!current())return;$('#decisionResult').textContent='Approval was not saved. The request or consent may have changed.';b.disabled=false;}});
  }catch{if(!current())return;const out=$('#intelligenceResult');if(out)out.textContent='Intelligence data could not be loaded. No action was taken.';}
 }
-(async()=>{const token=withdrawalToken;if(!token)return;openDrawer('<h2>Withdraw waitlist request</h2><p>This removes contact permission for this request.</p><button id="withdrawWaitlist" class="primary">Withdraw request</button><p id="withdrawResult" role="status"></p>');void showWaitOffer(token);$('#withdrawWaitlist').onclick=async()=>{const b=$('#withdrawWaitlist'),out=$('#withdrawResult');b.disabled=true;out.textContent='Withdrawing…';try{const changed=await supabaseRpc('withdraw_public_waitlist',{p_token:token});out.textContent=changed?'Request withdrawn. Contact permission removed.':'Request is already withdrawn or the link is invalid.';}catch{out.textContent='Could not withdraw. Please retry.';b.disabled=false;}};})();
+(async()=>{const token=withdrawalToken;if(!token)return;$('#salesEntry')?.classList.add('hidden');openDrawer('<h2>Withdraw waitlist request</h2><p>This removes contact permission for this request.</p><button id="withdrawWaitlist" class="primary">Withdraw request</button><p id="withdrawResult" role="status"></p>');void showWaitOffer(token);$('#withdrawWaitlist').onclick=async()=>{const b=$('#withdrawWaitlist'),out=$('#withdrawResult');b.disabled=true;out.textContent='Withdrawing…';try{const changed=await supabaseRpc('withdraw_public_waitlist',{p_token:token});out.textContent=changed?'Request withdrawn. Contact permission removed.':'Request is already withdrawn or the link is invalid.';}catch{out.textContent='Could not withdraw. Please retry.';b.disabled=false;}};})();
 
 function syncGuestBookingSummary(server){
  const b=state.guestBooking;if(!b)return;
@@ -3014,30 +3233,132 @@ async function showWaitOffer(token){
   };
  }catch{/* Withdrawal must still work when no offers are installed. */}
 }
-if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalToken&&!state.guestManageToken){
- openDrawer('<h2>Find a salon</h2><form id="salonSearch"><label>City<input name="city" maxlength="64"></label><label>Salon or category<input name="term" maxlength="64"></label><label>Minimum rating<select name="stars"><option value="0">Any</option><option value="3">3+</option><option value="4">4+</option><option value="5">5</option></select></label><button class="secondary">Search</button></form><section role="status" id="results"></section>');
- const search=$('#salonSearch'),results=$('#results');
- let pageIndex=0,query={},loading=false;
- search.onsubmit=e=>{e.preventDefault();query=Object.fromEntries(new FormData(search));void renderPage(0);};
+if(stopKey&&!withdrawalToken){
+ $('#salesEntry')?.classList.add('hidden');
+ openDrawer('<h2>Stop marketing</h2><p>Appointment notices are unchanged.</p><button id="stopMarketing" class="primary">Stop marketing</button><p role="status" id="stopResult"></p>');
+ const btn=$('#stopMarketing'),msg=$('#stopResult');
+ btn.onclick=async()=>{
+  btn.disabled=true;
+  try{
+   if(await supabaseRpc('customer_access',{p:{op:'stop',key:stopKey}})!==true)throw Error();
+   msg.textContent='Marketing stopped.';
+  }catch{msg.textContent='Not confirmed. This link may have expired or already been used. Contact the salon if needed.';btn.disabled=false;}
+ };
+}
+if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalToken&&!state.guestManageToken){
+ const cover=$('#salesEntry');
+ if(cover&&!cover.classList.contains('hidden')){
+  cover.dataset.directoryCover='true';cover.classList.add('hidden');
+ }
+ openDrawer('<h2>Find a salon</h2><form id="salonSearch"><label>City<input name="city" maxlength="64"></label><label>Salon or category<input name="term" maxlength="64"></label><label>Minimum rating<select name="stars"><option value="0">Any</option><option value="3">3+</option><option value="4">4+</option><option value="5">5</option></select></label><details><summary>Search by distance</summary><p>Enter a centre point and radius. By default your coordinates stay on this device and up to 100 matching profiles are checked.</p><label><input type="checkbox" name="sharePin" autocomplete="off"> Send this centre and radius to NELA to search all listed map pins</label><p>Use an approximate centre for privacy.</p><label>Latitude<input type="number" step="any" min="-90" max="90" name="lat"></label><label>Longitude<input type="number" step="any" min="-180" max="180" name="lon"></label><label>Radius (km)<input type="number" min="0.1" max="500" step="any" name="km"></label></details><button class="secondary">Search</button></form><section role="status" id="results"></section>');
+ const search=$('#salonSearch'),results=$('#results'),searchRevision=drawerRevision;
+ const pinned=s=>Number.isFinite(s.latitude)&&Math.abs(s.latitude)<=90&&Number.isFinite(s.longitude)&&Math.abs(s.longitude)<=180;
+ function distanceKm(lat,lon,s){
+  const rad=Math.PI/180;
+  const h=Math.sin((s.latitude-lat)*rad/2)**2+Math.cos(lat*rad)*Math.cos(s.latitude*rad)*Math.sin((s.longitude-lon)*rad/2)**2;
+  return 12742*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));
+ }
+ let pageIndex=0,query={},loading=false,nearby=null,truncated=false;
+ search.onsubmit=e=>{
+  e.preventDefault();if(loading)return;
+  const {city,term,stars,lat,lon,km}=Object.fromEntries(new FormData(search));
+  query={city,term,stars};nearby=null;truncated=false;
+  if(lat||lon||km){
+   if(!lat||!lon||!km||!pinned({latitude:+lat,longitude:+lon})||!(+km>=0.1&&+km<=500)){
+    results.textContent='Enter both coordinates and a radius from 0.1 to 500 km.';return;
+   }
+   nearby={lat:+lat,lon:+lon,km:+km,shared:search.elements.sharePin.checked};
+  }
+  void renderPage(0);
+ };
+ async function directoryPage(page){
+  const fetchPage=n=>supabaseRpc('find_salons',{p:{...query,page:n}});
+  if(!nearby)return fetchPage(page);
+  if(nearby.shared){
+   if(!search.elements.sharePin.checked)throw Error();
+   const {lat,lon,km}=nearby;
+   return supabaseRpc('find_nearby',{p:{...query,page,lat,lon,km}});
+  }
+  if(!nearby.matches){
+   const matches=new Map();
+   for(let n=0;n<10;n++){
+    if(!search.isConnected||drawerRevision!==searchRevision)throw Error();
+    const batch=await fetchPage(n);
+    for(const s of batch.slice(0,10)){
+     if(!pinned(s))continue;
+     const km=distanceKm(nearby.lat,nearby.lon,s);
+     if(km<=nearby.km)matches.set(s.public_slug,{...s,km});
+    }
+    if(batch.length<=10)break;
+    if(n===9)truncated=true;
+   }
+   nearby.matches=[...matches.values()].sort((a,b)=>a.km-b.km);
+  }
+  return nearby.matches.slice(page*10,page*10+11);
+ }
+ // Local north-up azimuthal plot. No external tile request or device location.
+ function pinMap(rows){
+  if(!nearby||!rows.length)return '';
+  const rad=Math.PI/180,y=nearby.lat*rad;
+  const marks=rows.map((r,i)=>{
+   if(!pinned(r)||!Number.isFinite(r.km))return '';
+   const lat=r.latitude*rad,delta=(r.longitude-nearby.lon)*rad;
+   const bearing=Math.atan2(Math.sin(delta)*Math.cos(lat),Math.cos(y)*Math.sin(lat)-Math.sin(y)*Math.cos(lat)*Math.cos(delta));
+   const range=110*Math.min(1,r.km/nearby.km);
+   return '<g transform="translate('+(145+range*Math.sin(bearing))+' '+(145-range*Math.cos(bearing))+')"><circle r="10" fill="currentColor"/><text y="4" fill="white" stroke="black" stroke-width="0.5">'+(i+1)+'</text></g>';
+  }).join('');
+  return '<details class="pinMap"><summary>Pin map · '+nearby.km+' km</summary><svg role="img" aria-label="North up. Numbers correspond to results below." viewBox="0 0 290 290" text-anchor="middle" fill="currentColor"><text x="145" y="16">N</text><g stroke="currentColor" fill="none" opacity=".55"><circle cx="145" cy="145" r="110"/><circle cx="145" cy="145" r="55"/><path d="M25 145H265M145 35V255"/></g>'+marks+'</svg><p>Centre is your search point. Pins can overlap. Use the numbered results for details.</p></details>';
+ }
+ async function compareTimes(form,profiles){
+  const button=form.querySelector('button'),status=form.querySelector('output'),day=form.elements.day.value;
+  const jobs=Array.from(results.querySelectorAll('form[data-profile]'));
+  if(button.disabled)return;
+  let stale=false;
+  const current=()=>!stale&&form.isConnected&&drawerRevision===searchRevision&&form.elements.day.value===day;
+  const summary=Array(jobs.length);
+  button.disabled=true;status.textContent='Checking…';
+  let cursor=0;
+  async function worker(){
+   while(current()&&cursor<jobs.length){
+    const n=cursor++,job=jobs[n],salon=profiles[job.dataset.profile],service=job.elements.service;
+    const label=salon.name+' · '+service.selectedOptions[0].textContent;
+    try{
+     const slots=await supabaseRpc('find_openings',{p_slug:salon.public_slug,p_day:day,p_service:service.value});
+     summary[n]=label+' · '+(slots.length?salon.timezone+' · '+slots[0].slot+' · '+slots[0].professional:'No openings');
+    }catch{summary[n]=label+' · Unavailable';}
+   }
+  }
+  results.oninput=()=>{stale=true;status.textContent='';};
+  try{
+   await Promise.all([worker(),worker()]);
+   if(current()&&!stale)status.textContent=summary.join('\n');
+  }finally{button.disabled=false;}
+ }
  async function renderPage(page){
   if(loading)return;loading=true;search.querySelector('button').disabled=true;
+  results.textContent='Searching…';results.setAttribute('aria-busy','true');
   try{
-   const records=await supabaseRpc('find_salons',{p:{...query,page}}),rows=records.slice(0,10);
+   const records=await directoryPage(page),rows=records.slice(0,10);
    pageIndex=page;
    const safe=escLive;
    const rating=s=>s.reviews.length?(s.reviews.reduce((n,r)=>n+Number(r.stars),0)/s.reviews.length).toFixed(1):'–';
-   results.innerHTML=(rows.map((s,i)=>{
-    const coords=Number.isFinite(s.latitude)&&Number.isFinite(s.longitude);
-    const geo=coords?'<a rel="noopener noreferrer" target="_blank" href="https://www.openstreetmap.org/?mlat='+s.latitude+'&amp;mlon='+s.longitude+'#map=17/'+s.latitude+'/'+s.longitude+'">Map · '+safe(s.name)+'</a>':'';
-    return '<article><h3>'+safe(s.name)+'</h3><p>'+safe(s.city)+' · '+safe(s.business_type||'')+' · '+rating(s)+'/5</p><p>'+safe(s.bio||'')+'</p>'+geo+
+   const compare=rows.filter(s=>s.services?.length).length>1?'<form id="compareTimes"><label>Compare selected services on this page · each salon’s local business day<input type="date" name="day" required></label><button class="secondary">Compare first openings</button><output></output></form>':'';
+   results.oninput=null;
+   results.innerHTML=pinMap(rows)+compare+(truncated?'<p>Only the first 100 profiles checked. Narrow your search.</p>':'')+(rows.map((s,i)=>{
+    const coords=pinned(s);
+    const geo=coords?(nearby?s.km.toFixed(1)+' km · ':'')+'<a rel="noopener noreferrer" target="_blank" href="https://www.openstreetmap.org/?mlat='+s.latitude+'&amp;mlon='+s.longitude+'#map=17/'+s.latitude+'/'+s.longitude+'">Map · '+safe(s.name)+'</a>':'';
+    return '<article>'+(nearby?'<small>Pin '+(i+1)+'</small>':'')+'<h3>'+safe(s.name)+'</h3><p>'+safe(s.city)+' · '+safe(s.business_type||'')+' · '+rating(s)+'/5</p><p>'+safe(s.bio||'')+'</p>'+geo+
     (s.services?.length?'<form data-profile="'+i+'"><label>Service<select name="service">'+s.services.map(v=>'<option value="'+safe(v.slug)+'">'+safe(v.name)+' · '+v.minutes+' min · '+safe(s.currency)+' '+(v.cents/100).toFixed(2)+'</option>').join('')+'</select></label><label>Day<input type="date" name="day" required></label><button class="secondary">Find times</button><output></output></form>':'')+
     s.reviews.map(r=>'<p>'+safe(r.stars)+'/5 · '+safe(r.note)+'</p>'+(r.reply?'<p>Salon · '+safe(r.reply)+'</p>':'')+(r.id?'<button class="secondary" data-report="'+safe(r.id)+'">Report review</button>':'')).join('')+
     '<p><a href="?view=booking&amp;salon='+encodeURIComponent(s.public_slug)+'">Book at '+safe(s.name)+'</a></p></article>';
    }).join('')||'No listed salons.')+(pageIndex?'<button data-page="-1">Previous page</button>':'')+(records.length>10?'<button data-page="1">Next page</button>':'');
    results.onsubmit=async e=>{
-    e.preventDefault();const f=e.target,s=rows[f.dataset.profile],button=f.querySelector('button'),out=f.querySelector('output');button.disabled=true;
+    e.preventDefault();if(e.target.id==='compareTimes')return compareTimes(e.target,rows);
+    const f=e.target,s=rows[f.dataset.profile],button=f.querySelector('button'),out=f.querySelector('output');button.disabled=true;
     try{
-     const slots=await supabaseRpc('find_openings',{p_slug:s.public_slug,p_day:f.elements.day.value,p_service:f.elements.service.value});
+     const day=f.elements.day.value,service=f.elements.service.value;out.textContent='Checking…';f.oninput=()=>{out.textContent='';};
+     const slots=await supabaseRpc('find_openings',{p_slug:s.public_slug,p_day:day,p_service:service});
+     if(day!==f.elements.day.value||service!==f.elements.service.value)return;
      out.textContent=slots.length?s.timezone+' · '+slots.map(t=>t.slot+' '+t.professional+' '+(t.site||'')+' '+s.currency+' '+(t.cents/100).toFixed(2)).join(' · '):'No openings';
     }catch{out.textContent='Unavailable';}finally{button.disabled=false;}
    };
@@ -3046,7 +3367,7 @@ if(new URLSearchParams(location.search).get('view')==='directory'&&!withdrawalTo
     if(!button.dataset.report)return;button.disabled=true;
     try{await supabaseRpc('report_review',{p_id:button.dataset.report});button.textContent='Reported';}catch{button.disabled=false;}
    };
-  }catch{results.textContent='Search unavailable.';}finally{loading=false;search.querySelector('button').disabled=false;}
+  }catch{results.textContent='Search unavailable.';}finally{results.setAttribute('aria-busy','false');loading=false;search.querySelector('button').disabled=false;}
  }
 
 }
@@ -3079,7 +3400,7 @@ function buildVisit(c){
    msg.textContent=slots.length?tr('Select a start time','Startzeit wählen'):tr('No shared time. Try other staff or dates.','Kein Termin. Bitte Auswahl ändern.');
    if(!slots.length)return;
    const f=document.createElement('form');
-   f.innerHTML='<label>'+tr('Time and full price','Zeit und Gesamtpreis')+'<select name="slot">'+slots.map((s,i)=>'<option value="'+i+'">'+escLive(s.time+' · '+(s.label||c.business.name)+' · '+money(s.total/100))+'</option>').join('')+'</select></label><label>Name<input name="guest" minlength="2" maxlength="120" required></label><label>Email<input type="email" name="email" maxlength="254" required></label><label><input type="checkbox" required> '+tr('I accept the booking and cancellation policy','Ich akzeptiere die Buchungs- und Stornobedingungen')+'</label><button class="primary">'+tr('Book all services','Alle Leistungen buchen')+'</button>';
+   f.innerHTML='<label>'+tr('Time and full price','Zeit und Gesamtpreis')+'<select name="slot">'+slots.map((s,i)=>'<option value="'+i+'">'+escLive(s.time+' · '+(s.siteLocal&&s.siteZone!==bookingTimeZone?s.siteLocal+' '+s.siteZone+' · ':'')+(s.label||c.business.name)+' · '+money(s.total/100))+'</option>').join('')+'</select></label><label>Name<input name="guest" minlength="2" maxlength="120" required></label><label>Email<input type="email" name="email" maxlength="254" required></label><label><input type="checkbox" required> '+tr('I accept the booking and cancellation policy','Ich akzeptiere die Buchungs- und Stornobedingungen')+'</label><button class="primary">'+tr('Book all services','Alle Leistungen buchen')+'</button>';
    if($('#bookingLegalLinks'))f.prepend(...Array.from($('#bookingLegalLinks').children,a=>a.cloneNode(true)));
    output.append(f);
    f.onsubmit=async ev=>{

@@ -32,7 +32,7 @@ test('durable withdrawal and contract, simulated interruption, idempotent retry,
 import {allowed,rules} from './guest_policy.mjs';
 test('all guest RPCs have a proposed limit, shared actions cannot double the budget, outage denies',async()=>{
  const names=[...readFileSync(new URL('./guest_acl.sql',import.meta.url),'utf8').matchAll(/'public\.([a-z0-9_]+)\(/g)].map(m=>m[1]);
- assert.equal(names.length,24);assert.deepEqual([...rules.keys()].sort(),names.sort());
+ assert.equal(names.length,27);assert.deepEqual([...rules.keys()].sort(),names.sort());
  const usage=new Map(),scope='1'.repeat(64);
  const atomic=async({bucket,limit})=>{usage.set(bucket,(usage.get(bucket)||0)+1);return usage.get(bucket)<=limit};
  const results=await Promise.all(Array.from({length:120},(_,i)=>allowed(i%2?'book_quoted':'reserve_visit',scope,atomic)));
@@ -40,4 +40,24 @@ test('all guest RPCs have a proposed limit, shared actions cannot double the bud
  assert.equal(await allowed('reserve_visit','2'.repeat(64),atomic),true);
  assert.equal(await allowed('owner_dashboard',scope,atomic),false);
  assert.equal(await allowed('portal_guest',scope,async()=>{throw Error()}),false);
+});
+import {guest,status} from './gateway.mjs';
+import worker from './worker.mjs';
+test('isolated guest gateway, spoofed headers ignored, provider denial, dashboard authorization and Workers routing',async()=>{
+ const e={APP_ORIGIN:'https://demo.netlify.app',OPS_ORIGIN:'https://test.x.workers.dev',SUPABASE_URL:'https://lpnewhfsbpwyjgdpoxqj.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'a'.repeat(48),GUEST_SCOPE_KEY:'b'.repeat(48),OPERATOR_TOKEN:'c'.repeat(48),NELA_GUEST:'approved',NELA_DASHBOARD:'approved'};
+ const req=(fn='calendar_window')=>new Request(e.OPS_ORIGIN+'/api/guest',{method:'POST',headers:{origin:e.APP_ORIGIN,'content-type':'application/json','x-forwarded-for':'untrusted'},body:JSON.stringify({fn,params:{}})});
+ let calls=0;
+ const net=async(url,opt)=>{calls++;if(url.endsWith('nela_admit')){assert.equal(JSON.parse(opt.body).p_lane,'calendar');return Response.json(true)}return Response.json([])};
+ assert.equal((await guest(req(),e,'127.0.0.1',net)).status,200);assert.equal(calls,2);
+ assert.equal((await guest(req(),e,null,net)).status,400);
+ assert.equal((await guest(req('owner_dashboard'),e,'127.0.0.1',net)).status,400);
+ assert.equal((await guest(req(),e,'127.0.0.1',async()=>Response.json(false))).status,429);
+ assert.equal((await status(req(),e,net)).status,401);
+ const snapshot=new Date().toISOString();
+ const record={snapshot,health:{isolation:true,stale:false,unacknowledged:false},dead_email:0,reviews:0,brevo_overdue:false,brevo_pending:0,lanes:['offers','campaigns','retention','renewals'].map(task=>({task,succeeded:snapshot,failures:0}))};
+ const r=await status(new Request(e.OPS_ORIGIN+'/api/ops-status',{headers:{authorization:'Bearer '+e.OPERATOR_TOKEN}}),e,async()=>Response.json(record));
+ assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');
+ assert.equal((await worker.fetch(req(),e)).status,404);
+ const edge=req();Object.defineProperty(edge,'cf',{value:{}});edge.headers.set('cf-connecting-ip','127.0.0.1');
+ const original=globalThis.fetch;try{globalThis.fetch=net;assert.equal((await worker.fetch(edge,e)).status,200)}finally{globalThis.fetch=original}
 });

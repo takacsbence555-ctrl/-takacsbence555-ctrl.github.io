@@ -1,4 +1,4 @@
--- Read-only after portal. Include overloads and effective anonymous EXECUTE.
+-- Read-only after nearby. Include overloads and effective anonymous EXECUTE.
 do $$
 declare expected oid[]:=array[
  'public.cancel_public_booking(uuid)'::regprocedure,
@@ -24,6 +24,9 @@ declare expected oid[]:=array[
  'public.find_salons(jsonb)'::regprocedure,
  'public.find_openings(text,text,date)'::regprocedure,
  'public.report_review(uuid)'::regprocedure,
+ 'public.customer_access(jsonb)'::regprocedure,
+ 'public.calendar_window(text,text,text,date,boolean)'::regprocedure,
+ 'public.find_nearby(jsonb)'::regprocedure,
  'public.portal_guest(uuid,jsonb)'::regprocedure
 ]::oid[];
 begin

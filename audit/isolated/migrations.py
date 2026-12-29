@@ -10,7 +10,12 @@ def sql(text,check=True):
 def fingerprint():
     return sql("select md5(string_agg(x,'|' order by x)) from (select pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'{}') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','kavelyq_private') union all select n.nspname||'.'||c.relname||c.relrowsecurity::text||coalesce(c.relacl::text,'{}') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in('public','kavelyq_private') and c.relkind='r' union all select pg_get_triggerdef(oid)||tgenabled::text from pg_trigger where not tgisinternal union all select row_to_json(p)::text from pg_policies p where schemaname in('public','kavelyq_private')) s;").stdout
 paths=['audit/definer-paths.pending.sql','audit/owner-atomic-hours.pending.sql','audit/notification-adapter.pending.sql','audit/workspace.pending.sql','audit/erasure.pending.sql','audit/invitations.pending.sql','product/operations.pending.sql','product/intake.pending.sql']
-for line in (ROOT/'product/extensions.sha256').read_text().splitlines():
+base=(ROOT/'product/base.sha256').read_text().splitlines()
+extensions=(ROOT/'product/extensions.sha256').read_text().splitlines()
+assert [line.split()[1] for line in base]==paths
+ordered=[line.split()[1] for line in extensions]
+assert len(ordered)==len(set(ordered)) and set(ordered)=={str(p.relative_to(ROOT)) for p in (ROOT/'product').glob('*.pending.sql')}-set(paths)
+for line in base+extensions:
     digest,filename=line.split()
     assert hashlib.sha256((ROOT/filename).read_bytes()).hexdigest()==digest,filename
 parts=[]
@@ -91,10 +96,13 @@ print('PASS eight migrations, eight protected tables, four RPC ACLs and six trig
 assert json.loads(clone(preflight))==report
 assert clone("select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef and proconfig=array['search_path=public'] and has_function_privilege('authenticated',oid,'execute')")=='0'
 eight=save(8)
-clone((ROOT/'product/commerce.pending.sql').read_text())
+def apply_extension(path):
+    assert ordered.pop(0)==path, path
+    clone((ROOT/path).read_text())
+apply_extension('product/commerce.pending.sql')
 assert clone("select to_regclass('kavelyq_private.orders') is not null")=='t'
 nine=save(9)
-clone((ROOT/'product/simulation.pending.sql').read_text())
+apply_extension('product/simulation.pending.sql')
 assert clone("select to_regclass('kavelyq_private.test_ledger') is not null")=='t'
 for table in 'model_policy material orders recipe capacity test_plans test_ledger sim_queue'.split():
     assert clone(f"""select relrowsecurity and not exists(select from unnest(array['anon','authenticated']) r where has_table_privilege(r::name,c.oid,'select,insert,update,delete,truncate,references,trigger')) from pg_class c where oid='kavelyq_private.{table}'::regclass""")=='t',table
@@ -102,22 +110,47 @@ for fn in ['owner_priority()', 'owner_supply(jsonb)', 'owner_sandbox(jsonb)', 'o
     assert clone(f"""select prosecdef and 'search_path=""'=any(proconfig) and has_function_privilege('authenticated',oid,'execute') and not has_function_privilege('anon',oid,'execute') from pg_proc where oid='public.{fn}'::regprocedure""")=='t',fn
 print('PASS commerce and simulation ACLs, eight new RLS tables')
 ten=save(10)
-clone((ROOT/'product/stock-integrity.pending.sql').read_text())
+apply_extension('product/stock-integrity.pending.sql')
 assert clone("select not has_function_privilege('authenticated','kavelyq_private.protect_stock()','execute') and not has_function_privilege('anon','kavelyq_private.protect_stock()','execute')")=='t'
 eleven=save(11)
-clone((ROOT/'product/salon.pending.sql').read_text())
+apply_extension('product/salon.pending.sql')
 assert clone("select not has_function_privilege('anon','public.salon_desk(jsonb)','execute') and has_function_privilege('authenticated','public.salon_desk(jsonb)','execute')")=='t'
 twelve=save(12)
-clone((ROOT/'product/business.pending.sql').read_text())
+apply_extension('product/business.pending.sql')
 assert clone("select not has_function_privilege('anon','public.business_tools(jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.operator_history','select')")=='t'
 thirteen=save(13)
-clone((ROOT/'product/visits.pending.sql').read_text())
+apply_extension('product/visits.pending.sql')
 fourteen=save(14)
-clone((ROOT/'product/administration.pending.sql').read_text())
+apply_extension('product/administration.pending.sql')
 fifteen=save(15)
-clone((ROOT/'product/portal.pending.sql').read_text())
+apply_extension('product/portal.pending.sql')
 sixteen=save(16)
+apply_extension('product/site-clock.pending.sql')
+seventeen=save(17)
+apply_extension('product/customer-access.pending.sql')
+eighteen=save(18)
+apply_extension('product/nearby.pending.sql')
+nineteen=save(19)
+apply_extension('product/calendar-window.pending.sql')
+assert not ordered
+twenty=save(20)
+fresh(twenty)
+clone((ROOT/'audit/isolated/guest-access.sql').read_text())
+assert clone("select not prosecdef and has_function_privilege('anon',oid,'execute') from pg_proc where oid='public.calendar_window(text,text,text,date,boolean)'::regprocedure")=='t'
+print('PASS 20 bounded calendar invoker and guest ACL')
+fresh(nineteen)
+assert clone("select has_function_privilege('anon','public.find_nearby(jsonb)','execute') and to_regclass('kavelyq_private.listing_pin') is not null")=='t'
+assert clone("select to_regprocedure('public.calendar_window(text,text,text,date,boolean)') is null")=='t'
+print('PASS 19 nearby index and calendar rollback')
+fresh(eighteen)
+assert clone("select not has_function_privilege('anon','public.customer_desk(jsonb)','execute') and has_function_privilege('anon','public.customer_access(jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.customer_link','select') and not has_table_privilege('anon','kavelyq_private.benefit_request','insert')")=='t'
+print('PASS 18 history and approval boundaries')
+fresh(seventeen)
+assert clone("select kavelyq_private.wall_instant('2030-03-31 02:15','Europe/Vienna') is null and kavelyq_private.wall_instant('2030-10-27 02:15','Europe/Vienna') is null and kavelyq_private.wall_instant('2030-10-27 03:15','Europe/Vienna')='2030-10-27 02:15+00'::timestamptz")=='t'
+assert clone("select not has_function_privilege('authenticated','kavelyq_private.require_wall(timestamp,text)','execute')")=='t'
+print('PASS site clock 17 and DST rejection')
 fresh(sixteen)
+assert clone("select to_regprocedure('kavelyq_private.wall_instant(timestamp,text)') is null")=='t'
 assert clone("select not has_function_privilege('anon','public.portal_admin(jsonb)','execute') and has_function_privilege('anon','public.portal_guest(uuid,jsonb)','execute') and not has_table_privilege('authenticated','kavelyq_private.portal_pass','select')")=='t'
 print('PASS portal restore 16 and access checks')
 fresh(fifteen)
@@ -161,9 +194,9 @@ subprocess.run(db+['createdb','-U','postgres',target],check=True)
 restore()
 assert clone(absent)=='t' and clone(preflight)==baseline and fingerprint()==before
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
-assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15,16]
+assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15,16,17,18,19,20]
 vault.close()
-print('PASS encrypted CMS clone recovery at checkpoints 16 15 14 13 12 11 10 9 8 6 0')
+print('PASS encrypted CMS clone recovery at checkpoints 20 19 18 17 16 15 14 13 12 11 10 9 8 6 0')
 sql((ROOT/paths[0]).read_text())
 sql((ROOT/paths[4]).read_text())
 

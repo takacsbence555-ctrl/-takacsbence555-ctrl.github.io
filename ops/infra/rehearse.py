@@ -6,10 +6,13 @@ sys.path.insert(0,str(ROOT/'audit/isolated'))
 from recovery import db,query,manifest
 from age_recovery import checked,atomic_decrypt_for_drill
 from drive_drill import replay
-ORDER=['audit/'+n+'.pending.sql' for n in ('definer-paths','owner-atomic-hours','notification-adapter','workspace','erasure','invitations')]+['product/operations.pending.sql','product/intake.pending.sql']
-
+ORDER=[line.split()[1] for line in (ROOT/'ops/infra/release.sha256').read_text().splitlines()]
+assert len(ORDER)==len(set(ORDER))==20
 def verify(sql,step):
-    if step==16: sql((ROOT/'ops/infra/guest_acl.sql').read_text())
+    if step==20: sql((ROOT/'ops/infra/guest_acl.sql').read_text())
+    for stage,expr in [(17,"exists(select from pg_attribute where attrelid='kavelyq_private.plans'::regclass and attname='site_zone' and not attisdropped)"),(18,"to_regclass('kavelyq_private.customer_link') is not null"),(19,"to_regclass('kavelyq_private.listing_pin') is not null")]:
+        assert sql('select '+expr)==('t' if step>=stage else 'f')
+    if step>=17: sql((ROOT/'ops/infra/new_acl.sql').read_text())
     for start,table,name in [(12,'resources','salon'),(13,'campaign','business'),(14,'leave_period','visits'),(15,'reward_event','administration'),(16,'portal_pass','portal')]:
         assert sql(f"select to_regclass('kavelyq_private.{table}') is not null")==('t' if step>=start else 'f')
         if step>=start: sql((ROOT/f'ops/infra/{name}_acl.sql').read_text())
@@ -55,9 +58,9 @@ def main():
             for key in identities: checked(['age-keygen','-o',str(key)])
             snapshots={}
             target=restore(dump('postgres'))
-            for step in range(17):
+            for step in range(21):
                 if step:
-                    path=ROOT/(ORDER+['product/commerce.pending.sql','product/simulation.pending.sql','product/stock-integrity.pending.sql','product/salon.pending.sql','product/business.pending.sql','product/visits.pending.sql','product/administration.pending.sql','product/portal.pending.sql'])[step-1]
+                    path=ROOT/ORDER[step-1]
                     if step==8:
                         # Simulate transaction failure AFTER DDL; require clean rollback.
                         raw=path.read_text().rstrip()
@@ -84,7 +87,7 @@ def main():
                 enc=replay(enc)
                 snapshots[step]=(enc,key,hashlib.sha256(enc.read_bytes()).digest(),manifest(target))
                 if step>=8: verify(lambda text:execute(target,text),step)
-            for step in reversed(range(17)):
+            for step in reversed(range(21)):
                 enc,key,pin,before=snapshots[step]
                 out=folder/f'{step}.dump'
                 bad=folder/'truncated'
@@ -106,7 +109,7 @@ def main():
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_terms') is not null")==('t' if step>=8 else 'f')
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_invitations') is not null")==('t' if step>=6 else 'f')
                 print('PASS fresh restore stage',step,'tables',len(before['tables']),flush=True)
-            print('PASS 16 ordered commits, interrupted DDL, 17 Drive-mock encrypted checkpoints, 2 synthetic recipients, reverse recovery')
+            print('PASS 20 ordered commits, interrupted DDL, 21 Drive-mock encrypted checkpoints, 2 synthetic recipients, reverse recovery')
     finally:
         for name in owned: db(['dropdb','-U','postgres',name])
 if __name__=='__main__': main()

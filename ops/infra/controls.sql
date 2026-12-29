@@ -1,0 +1,88 @@
+-- Optional after 20 and optional.sql. Service-only. No external actions.
+begin;
+set local lock_timeout='3s';
+create table kavelyq_private.api_window(
+ scope text check(scope ~ '^[0-9a-f]{64}$'), lane text, started timestamptz not null, used int not null check(used>0), primary key(scope,lane));
+create index api_expiry on kavelyq_private.api_window(started);
+create function public.nela_admit(p_scope text,p_lane text) returns boolean language plpgsql security definer set search_path='' as $$
+declare weight int:=case when p_lane='calendar' then 5 else 1 end;
+ cap int:=case p_lane when 'calendar' then 60 when 'browse' then 60 when 'reserve' then 6 when 'capability' then 20 when 'moderation' then 5 else 0 end;
+begin
+ if p_lane='calendar' then p_lane:='browse';end if;
+ if cap=0 or p_scope is null or p_scope!~'^[0-9a-f]{64}$' then return false;end if;
+ insert into kavelyq_private.api_window as w values(p_scope,p_lane,clock_timestamp(),weight)
+ on conflict(scope,lane) do update set
+ used=case when w.started<=clock_timestamp()-interval '60 seconds' then weight else w.used+weight end,
+ started=case when w.started<=clock_timestamp()-interval '60 seconds' then clock_timestamp() else w.started end
+ where w.started<=clock_timestamp()-interval '60 seconds' or w.used+weight<=cap;
+ return found;
+end $$;
+
+create table kavelyq_private.delivery_job(
+ id uuid primary key default gen_random_uuid(),business_id uuid not null references public.businesses on delete cascade,
+ ref uuid not null,kind text not null check(kind in ('contract','withdrawal','confirmation','reminder','cancel')),
+ document bytea not null check(octet_length(document) between 1 and 262144),
+ digest bytea generated always as (sha256(document)) stored,
+ status text not null default 'ready' check(status in ('ready','leased','review','accepted','dead','blocked')),
+ due timestamptz not null default now(),attempts int not null default 0,
+ lease uuid,receipt uuid,unique(business_id,ref,kind));
+create index delivery_due on kavelyq_private.delivery_job(due,id) where status in ('ready','leased');
+create table kavelyq_private.usage_day(business_id uuid references public.businesses on delete cascade,day date,
+ kind text,attempts bigint not null,bytes bigint not null,primary key(business_id,day,kind));
+create table kavelyq_private.delivery_hold(business_id uuid references public.businesses on delete cascade,ref uuid,
+ reason text not null check(reason in ('complaint','bounce','optout')),primary key(business_id,ref));
+create function public.nela_enqueue(b uuid,r uuid,k text,d bytea) returns uuid language plpgsql security definer set search_path='' as $$
+declare item uuid;
+begin
+ insert into kavelyq_private.delivery_job as j(business_id,ref,kind,document) values(b,r,k,d)
+ on conflict(business_id,ref,kind) do update set ref=j.ref where j.document=excluded.document returning id into item;
+ if item is null then raise exception 'DOCUMENT_CONFLICT'; end if;
+ perform pg_notify('nela_ready','');
+ return item;
+end $$;
+create function public.nela_claim() returns jsonb language plpgsql security definer set search_path='' as $$
+declare x kavelyq_private.delivery_job;
+begin
+ -- A worker crash after submission cannot safely be retried without evidence.
+ update kavelyq_private.delivery_job set status='review' where id in
+ (select id from kavelyq_private.delivery_job where status='leased' and due<=now() order by due limit 100 for update skip locked);
+ select * into x from kavelyq_private.delivery_job where status='ready' and due<=now() order by due,id limit 1 for update skip locked;
+ if not found then return null;end if;
+ if exists(select from kavelyq_private.delivery_hold where business_id=x.business_id and ref=x.ref) then
+ update kavelyq_private.delivery_job set status='blocked' where id=x.id;return null;end if;
+ update kavelyq_private.delivery_job set lease=gen_random_uuid(),attempts=attempts+1,status='leased',due=now()+interval '5 minutes'
+ where id=x.id returning * into x;
+ insert into kavelyq_private.usage_day as u values(x.business_id,(now() at time zone 'UTC')::date,x.kind,1,octet_length(x.document))
+ on conflict(business_id,day,kind) do update set attempts=u.attempts+1,bytes=u.bytes+excluded.bytes;
+ return jsonb_build_object('id',x.id,'lease',x.lease,'digest',encode(x.digest,'hex'),'body',encode(x.document,'base64'));
+end $$;
+create function public.nela_finish(j uuid,l uuid,outcome text,evidence uuid) returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ if outcome is null or outcome not in ('accepted','unknown','rejected') or (outcome='accepted' and evidence is null) then return false;end if;
+ update kavelyq_private.delivery_job set status=case when outcome='accepted' then 'accepted' when outcome='unknown' then 'review'
+ when attempts>=5 then 'dead' else 'ready' end,receipt=evidence,
+ due=now()+make_interval(mins=>(5<<(attempts-1))),lease=null
+ where id=j and lease=l and status='leased' and due>now();
+ return found;
+end $$;
+create function public.nela_resolve(j uuid,evidence uuid,accepted boolean) returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ if evidence is null or accepted is null then return false;end if;
+ update kavelyq_private.delivery_job set status=case when accepted then 'accepted' when attempts>=5 then 'dead' else 'ready' end,
+ receipt=evidence,lease=null,due=now() where id=j and status='review';
+ return found;
+end $$;
+do $$
+declare t text; f regprocedure;
+begin
+ foreach t in array array['api_window','delivery_job','usage_day','delivery_hold'] loop
+ execute format('alter table kavelyq_private.%I enable row level security',t);
+ execute format('revoke all on kavelyq_private.%I from public,anon,authenticated',t);
+ end loop;
+ foreach f in array array['public.nela_admit(text,text)'::regprocedure,'public.nela_enqueue(uuid,uuid,text,bytea)'::regprocedure,
+ 'public.nela_claim()'::regprocedure,'public.nela_finish(uuid,uuid,text,uuid)'::regprocedure,'public.nela_resolve(uuid,uuid,boolean)'::regprocedure] loop
+ execute format('revoke all on function %s from public,anon,authenticated',f);
+ execute format('grant execute on function %s to service_role',f);
+ end loop;
+end $$;
+commit;

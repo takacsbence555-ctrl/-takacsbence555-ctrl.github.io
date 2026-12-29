@@ -4214,3 +4214,15 @@ button {
 #visitSearch label,#visitChoices label,#visitManager label{display:grid;gap:4px;overflow-wrap:anywhere}
 :is(#visitSearch,#visitChoices,#visitManager) :is(select,input:not([type=checkbox]),button),#buildVisit{min-width:0;width:100%;min-height:44px;white-space:normal;box-sizing:border-box}
 #visitSearch[hidden]{display:none}
+#salonSearch,#results article,#results form,#salonSearch label,#results label{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;overflow-wrap:anywhere}
+#salonSearch details,#results article{padding:12px 0;border-bottom:1px solid currentColor}
+:is(#salonSearch,#results) :is(input,select,button){box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;font-size:16px;white-space:normal}
+:is(#salonSearch,#results) :focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.sales-entry .directory-link{display:inline-flex;align-items:center;min-height:44px;color:inherit;text-underline-offset:4px}
+#testStatement{box-sizing:border-box;width:100%;min-height:96px;font-size:16px}
+#historyRows article{display:grid;gap:12px;padding:16px 0;overflow-wrap:anywhere;border-block-end:1px solid #999}
+#historyRows :is(input,select,button){box-sizing:border-box;display:block;width:100%;min-height:44px;font-size:16px;max-width:100%}
+#results .pinMap svg{display:block;width:100%;max-width:380px;margin:auto;font-size:13px;font-weight:700}
+#results .pinMap summary{cursor:pointer;padding:14px 0}
+#compareTimes output{display:block;white-space:pre-line;overflow-wrap:anywhere;line-height:1.75}
+#salonSearch input[name=sharePin]{width:22px;vertical-align:middle}

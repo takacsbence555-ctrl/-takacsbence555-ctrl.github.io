@@ -91,3 +91,42 @@ test('demo control inventory and activation across all owner pages',async({page}
  console.log('Demo enabled controls exercised',stats.length,'by module',JSON.stringify(Object.fromEntries([...new Set(stats.map(r=>r.id))].map(id=>[id,stats.filter(r=>r.id===id).length]))));
  expect(stats.length).toBeGreaterThan(18);expect(stats.filter(r=>!r.wired)).toEqual([]);expect(errors).toEqual([]);
 });
+
+test('directory radius keeps coordinates local, recovers from failure and orders across pages',async({page},info)=>{
+ const calls=[];
+ let fail=true;
+ await page.route('**/rpc/find_salons',async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST'}});
+  const p=route.request().postDataJSON().p;calls.push(p);
+  const headers={'access-control-allow-origin':'*'};
+  if(fail){fail=false;return route.fulfill({status:503,headers,json:{}});}
+  const row=i=>({name:'Salon '+i,public_slug:'s'+i,latitude:48,longitude:16+(11-i)/1000,reviews:[],city:'Test'});
+  await route.fulfill({headers,json:p.page?[row(10),{...row(11),latitude:null}]:Array.from({length:11},(_,i)=>row(i))});
+ });
+ await page.goto('/');
+ await press(page.locator('.directory-link'),info);
+ await expect(page.locator('#salesEntry')).toBeHidden();
+ const search=page.locator('#salonSearch'),out=page.locator('#results');
+ await press(search.locator('summary'),info);
+ await search.locator('[name=lat]').fill('48');
+ await press(search.locator('button'),info);
+ await expect(out).toContainText('both coordinates');expect(calls).toHaveLength(0);
+ await search.locator('[name=lon]').fill('16');
+ await search.locator('[name=km]').fill('2');
+ await press(search.locator('button'),info);await expect(out).toContainText('Search unavailable');
+ await press(search.locator('button'),info);
+ await expect(out.locator('h3').first()).toHaveText('Salon 10');
+ await expect(out.locator('article')).toHaveCount(10);
+ await press(out.locator('.pinMap summary'),info);
+ await expect(out.locator('svg[role=img]')).toBeVisible();
+ await expect(out.locator('svg g[transform]')).toHaveCount(10);
+ await press(out.locator('.pinMap summary'),info);
+ await expect(out.locator('a').first()).toHaveAttribute('rel','noopener noreferrer');
+ await press(out.locator('[data-page="1"]'),info);
+ await expect(out.locator('h3')).toHaveText('Salon 0');
+ await press(out.locator('[data-page="-1"]'),info);
+ await expect(out.locator('h3').first()).toHaveText('Salon 10');
+ expect(calls.map(x=>x.page)).toEqual([0,0,1]);
+ for(const x of calls)expect(Object.keys(x).sort()).toEqual(['city','page','stars','term']);
+ await press(page.locator('.drawer-close'),info);await expect(page.locator('#salesEntry')).toBeVisible();
+});
