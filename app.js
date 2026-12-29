@@ -109,10 +109,10 @@ function deskButton(id){
  const link=deskLinks[id];return link?'<button type="button" class="secondary" id="deskOpen">'+link[1]+'</button>':'';
 }
 // Reconcile only the visible synthetic EUR window. Never send or store pasted text.
-function compareTestStatement(ledger,text){
- if(typeof text!=='string'||text.length>24000||!text.trim())throw Error('format');
+function compareTestStatement(ledger,text,limit=200){
+ if(typeof text!=='string'||text.length>120*limit||!text.trim())throw Error('format');
  const entries=text.trim().split(/\r?\n/);
- if(entries.length>200)throw Error('size');
+ if(entries.length>limit)throw Error('size');
  const expected=new Map(ledger.map(r=>[r.document.number,r.cents]));
  if(expected.size!==ledger.length)throw Error('ambiguous');
  const seen=new Set(),different=[],unknown=[];
@@ -125,6 +125,33 @@ function compareTestStatement(ledger,text){
   expected.delete(id);
  }
  return {missing:[...expected.keys()],different,unknown};
+}
+async function sandboxBook(page,current,business){
+ const rows=[],seen=new Set();
+ let cursor={p_before:null,p_last:null};
+ for(;;){
+  if(!current())throw Error('expired');
+  const batch=await page(cursor);
+  if(!current()||batch?.business!==business||!Array.isArray(batch.rows)||batch.rows.length>201)throw Error('scope');
+  for(const row of batch.rows.slice(0,200)){
+   if(!row.id||seen.has(row.id)||!row.created||!Number.isSafeInteger(row.cents))throw Error('invalid');
+   seen.add(row.id);rows.push(row);
+  }
+  if(batch.rows.length<=200)return rows;
+  if(rows.length>=10000)throw Error('limit');
+  cursor={p_before:rows.at(-1).created,p_last:rows.at(-1).id};
+ }
+}
+function allocationCsv(rows){
+ const header='document;original;utc;type;gross_cents;tax_cents;net_cents;tax_bps;currency;staff;assistant;commission_bps;share_bps;primary_cents;assistant_cents;allocation';
+ return [header,...rows.map(r=>{
+  const x=r.document.allocation;
+  return [r.document.number,r.document.originalNumber||'',new Date(r.created).toISOString(),r.kind,r.cents,r.tax_cents,r.cents-r.tax_cents,r.tax_bps,'EUR',x?.staff,x?.assistant,x?.rateBps,x?.shareBps,x?.primaryCents,x?.assistantCents,x?'test':'legacy_review'].map(v=>{
+   const value=String(v??'');
+   if(!/^(?:-?[0-9]+|[a-zA-Z0-9][a-zA-Z0-9_:.-]*)?$/.test(value))throw Error('cell');
+   return value;
+  }).join(';');
+ })].join('\r\n');
 }
 function testSaleWindow(rows){
  const remaining=new Map(),groups=new Map();
@@ -231,6 +258,7 @@ async function openDesk(){
    html='<p>TEST ONLY · EUR · No payment, tax invoice or fiscal receipt. Latest 200 sandbox events.</p>'+
     [...groups].map(([rate,t])=>'<p>'+Number(rate)/100+'% · Gross '+escape(fmt(t.gross))+' · Tax '+escape(fmt(t.tax))+' · Net '+escape(fmt(t.gross-t.tax))+'</p>').join('')+
     '<details><summary>Compare test statement</summary><label>One test document and signed cents per line, e.g. TEST-1;1200. Synthetic entries only. Checks this window only.<textarea id="testStatement" maxlength="24000" autocomplete="off" spellcheck="false"></textarea></label><button class="secondary" type="button" id="compareTest">Compare locally</button><p role="status" id="comparison"></p></details>'+
+    '<details><summary>Full test ledger · up to 10,000 rows</summary><button type="button" class="secondary" id="readBook">Load test allocations</button><div id="bookResult" role="status"></div></details>'+
     download('sandbox.csv',csv,'Save accounting sample')+form('sale',ref+pick('kind','Operation',['deposit','balance','no_show'])+num('units','Amount in cents',100000000,1)+num('bps','Tax basis points · 100 = 1%',10000),'Simulate transaction')+
     d.ledger.map(r=>'<p>'+escape(r.document.number)+' · '+r.kind+' · EUR '+(r.cents/100).toFixed(2)+' · '+download('simulation.json',JSON.stringify(r.document,null,2),'Save draft')+'</p>'+
      (remaining.get(r.id)>0?form('sale',record(r.id)+hidden('booking',r.booking)+hidden('kind','refund')+num('units','Refund cents',remaining.get(r.id),1),'Simulate refund'):'')).join('');
@@ -290,6 +318,29 @@ async function openDesk(){
    }
   }
   box.innerHTML=html;
+  const readBook=box.querySelector('#readBook');
+  if(readBook)readBook.onclick=async()=>{
+   if(!current()||readBook.disabled)return;
+   const out=box.querySelector('#bookResult');
+   readBook.disabled=true;out.textContent='Loading…';
+   try{
+    const rows=await sandboxBook(p=>ownerRpc('sandbox_page',p),()=>current()&&readBook.isConnected,business);
+    if(!current())return;
+    const total=rows.reduce((n,r)=>n+r.cents,0),pool=rows.reduce((n,r)=>n+(r.document.allocation?.poolCents||0),0);
+    out.innerHTML='<p>'+rows.length+' test entries · EUR cents '+total+' · allocated commission cents '+pool+' · legacy rows requiring review '+rows.filter(r=>!r.document.allocation).length+'</p>'+
+      download('test-allocations.csv',allocationCsv(rows),'Save test allocations')+
+      '<label>Full synthetic statement · TEST reference;cent amount<textarea maxlength="1200000"></textarea></label><button type="button" class="secondary">Compare all loaded rows locally</button><output></output>';
+    out.querySelector('button').onclick=()=>{
+     if(!current())return;
+     const field=out.querySelector('textarea'),result=out.querySelector('output');
+     try{
+      const diff=compareTestStatement(rows,field.value,10000);
+      result.textContent=Object.entries(diff).map(([k,v])=>k+' '+v.length).join(' · ')+' · No settlement verified.';
+     }catch{result.textContent='Invalid or duplicate test entry.';}finally{field.value='';}
+    };
+   }catch{if(current())out.textContent='Could not load a complete test ledger. Check access or the 10,000-row limit.';}
+   finally{readBook.disabled=false;}
+  };
   const compare=box.querySelector('#compareTest');
   if(compare)compare.onclick=()=>{
    if(!current())return;
@@ -319,7 +370,10 @@ async function openDesk(){
    if(p.op==='bundle')p.services=[p.service,p.second,p.third].filter(Boolean);
    if(p.op==='dispose')p.op=p.reason==='return'&&o?'supplier_return':p.reason;
    if(p.op==='count'&&o)p.op='close_count';
-   if(p.op==='sale')p.revision=Math.max(0,...d.ledger.filter(r=>r.booking===p.booking).map(r=>r.revision));
+   if(p.op==='sale'){
+    p.requestKey=f.dataset.requestKey||=crypto.randomUUID();
+    p.revision=Math.max(0,...d.ledger.filter(r=>r.booking===p.booking).map(r=>r.revision));
+   }
    if(p.op==='analyse'){
     const q=p.question.toLowerCase();
     p.topic=/stock|inventory|material|bestand|készlet/.test(q)?'inventory':/rebook|return|due|vissza|wieder/.test(q)?'rebook':/capacity|visit|appointment|termin|kapacit/.test(q)?'capacity':/revenue|sales|umsatz|bevétel/.test(q)?'revenue':null;
@@ -2797,29 +2851,50 @@ async function renderOperations(host,kind,items,active,reload){
 function withdrawalText(r){
  return ['Eingangsbestätigung / Withdrawal receipt','Hiermit widerrufe ich den Vertrag. / I withdraw from the contract.', 'Name: '+r.name,'Vertrag / Contract: '+r.booking,'Bestätigung an / Send receipt to: '+r.email,'Eingang / Received: '+r.received].join('\n');
 }
-async function customerHistory(key){
- openDrawer('<h2>My appointments</h2><p>Private session · ten minutes. Gift amounts use cents. A request requires salon approval.</p><button class="secondary" id="endHistory">Sign out</button><p role="status" id="historyState"></p><section id="historyRows"></section>');
- const revision=drawerRevision,box=$('#historyRows'),status=$('#historyState'),current=()=>revision===drawerRevision&&!!key;
+async function customerHistory(key,started=Date.now()){
+ openDrawer('<h2>My appointments</h2><p>Private session · up to ten minutes. Switching away signs you out. Gift amounts use cents. A request requires salon approval.</p><button class="secondary" id="endHistory">Sign out</button><p role="status" id="historyState"></p><section id="historyRows"></section>');
+ const revision=drawerRevision,box=$('#historyRows'),status=$('#historyState');
+ const expires=started+600000;
+ const current=()=>{
+  if(!key||revision!==drawerRevision)return false;
+  if(Date.now()>=expires||document.hidden){end();return false;}
+  return true;
+ };
  const call=p=>supabaseRpc('customer_access',{p:{...p,key}});
  const end=()=>{
   if(!key)return;
   void call({op:'logout'}).catch(()=>{});
   window.removeEventListener('pagehide',end);
+  document.removeEventListener('visibilitychange',current);
   key=null;box.replaceChildren();status.textContent='Session closed.';clearTimeout(timer);
   if(revision===drawerRevision)closeDrawer();
  };
- const timer=setTimeout(end,600000);
+ const timer=setTimeout(end,Math.max(0,expires-Date.now()));
+ document.addEventListener('visibilitychange',current);
  window.addEventListener('pagehide',end,{once:true});
  $('#endHistory').onclick=end;
  box.endSession=end;
+ $('#endHistory').focus();
  let historyPage=0;
  async function page(cursor={}){
+  if(!current())return;
   const request=++historyPage;
   status.textContent='Loading…';
   try{
    const {rows,credits}=await call({op:'history',...cursor});
    if(!current()||request!==historyPage)return;
    box.replaceChildren();status.textContent=rows.length?'':'No appointments.';
+   const wallet=document.createElement('section'),title=document.createElement('h3');
+   title.textContent='Active benefits';wallet.append(title);
+   const summary=document.createElement('p');
+   summary.textContent=credits.length?'Up to 100 active balances, earliest expiry first.':'No active benefits.';
+   wallet.append(summary);
+   for(const credit of credits){
+    const entry=document.createElement('p');
+    entry.textContent=credit.kind+' · '+(credit.kind==='gift'?credit.balance+' cents':credit.balance)+' · '+credit.expires;
+    wallet.append(entry);
+   }
+   box.append(wallet);
    for(const row of rows.slice(0,20)){
     const article=document.createElement('article');
     const date=new Date(row.starts_at).toLocaleString('en-GB',{timeZone:row.zone});
@@ -2864,9 +2939,9 @@ function benefitPortal(parent,token,completed){
   form.setAttribute('aria-busy','true');status.textContent='Checking…';form.reset();
   try{
    if(op==='open'){
-    const revision=drawerRevision,key=await supabaseRpc('customer_access',{p:{op,token,code}});
+    const revision=drawerRevision,started=Date.now(),key=await supabaseRpc('customer_access',{p:{op,token,code}});
     if(typeof key!=='string'||!key)throw Error();
-    if(revision===drawerRevision&&form.isConnected)await customerHistory(key);
+    if(revision===drawerRevision&&form.isConnected)await customerHistory(key,started);
     else void supabaseRpc('customer_access',{p:{op:'logout',key}}).catch(()=>{});
     return;
    }
@@ -3315,7 +3390,17 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
   if(button.disabled)return;
   let stale=false;
   const current=()=>!stale&&form.isConnected&&drawerRevision===searchRevision&&form.elements.day.value===day;
-  const summary=Array(jobs.length);
+  const summary=Array(jobs.length),open=new Set(),only=form.elements.only;
+  const cards=Array.from(results.querySelectorAll('article'));
+  const showAll=()=>cards.forEach(card=>{card.hidden=false;});
+  showAll();only.disabled=true;
+  const display=()=>{
+   if(!current())return;
+   const filter=only.checked;
+   cards.forEach(card=>{card.hidden=filter&&!open.has(card);});
+   status.textContent=(filter?open.size+' of '+cards.length+' profiles on this page with openings returned. Map pins still show all profiles. '+(summary.filter(v=>v.endsWith(' · Unavailable')).length)+' unavailable.\n':'')+
+    summary.filter((v,i)=>!filter||open.has(jobs[i].closest('article'))).join('\n');
+  };
   button.disabled=true;status.textContent='Checking…';
   let cursor=0;
   async function worker(){
@@ -3324,14 +3409,19 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
     const label=salon.name+' · '+service.selectedOptions[0].textContent;
     try{
      const slots=await supabaseRpc('find_openings',{p_slug:salon.public_slug,p_day:day,p_service:service.value});
+     if(!Array.isArray(slots))throw Error();
+     if(slots.length)open.add(job.closest('article'));
      summary[n]=label+' · '+(slots.length?salon.timezone+' · '+slots[0].slot+' · '+slots[0].professional:'No openings');
     }catch{summary[n]=label+' · Unavailable';}
    }
   }
-  results.oninput=()=>{stale=true;status.textContent='';};
+  results.oninput=e=>{
+   if(e.target===only){display();return;}
+   stale=true;status.textContent='';only.disabled=true;only.checked=false;showAll();
+  };
   try{
    await Promise.all([worker(),worker()]);
-   if(current()&&!stale)status.textContent=summary.join('\n');
+   if(current()){only.disabled=false;display();}
   }finally{button.disabled=false;}
  }
  async function renderPage(page){
@@ -3342,7 +3432,7 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
    pageIndex=page;
    const safe=escLive;
    const rating=s=>s.reviews.length?(s.reviews.reduce((n,r)=>n+Number(r.stars),0)/s.reviews.length).toFixed(1):'–';
-   const compare=rows.filter(s=>s.services?.length).length>1?'<form id="compareTimes"><label>Compare selected services on this page · each salon’s local business day<input type="date" name="day" required></label><button class="secondary">Compare first openings</button><output></output></form>':'';
+   const compare=rows.filter(s=>s.services?.length).length>1?'<form id="compareTimes"><label>Compare selected services on this page · each salon’s local business day<input type="date" name="day" required></label><button class="secondary">Compare first openings</button><label><input type="checkbox" name="only" disabled>Show only profiles with openings on this page</label><output></output></form>':'';
    results.oninput=null;
    results.innerHTML=pinMap(rows)+compare+(truncated?'<p>Only the first 100 profiles checked. Narrow your search.</p>':'')+(rows.map((s,i)=>{
     const coords=pinned(s);

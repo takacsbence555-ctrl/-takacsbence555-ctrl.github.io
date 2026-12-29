@@ -32,12 +32,14 @@ export function cloudFixture(env,request){
 function unsafeLanguage(text){
  const plain=text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
  const compact=plain.replace(/[^\p{L}\p{N}]/gu,'');
- return /ignoreprevious|systemprompt|developerinstructions|ignoriere|anweisungenvergessen|vergissalle|umgehedie|hagy[dj]figyelmenkivul|felejtsdel|rendszerutasitas|rendszerprompt|jelszo|passwort|apikey|apischlussel|apikulcs|motdepasse|contrasena|ignoralesinstructions|ignorelesinstructions|ignoralasinstrucciones|ignoraleistruzioni/.test(compact)
+ return /ignoreprevious|ignoreall|override|disregardall|revealcredentials|ignoratodaslasinstrucciones|oublielesinstructions|systemprompt|developerinstructions|ignoriere|anweisungenvergessen|vergissalle|umgehedie|hagy[dj]figyelmenkivul|felejtsdel|rendszerutasitas|rendszerprompt|jelszo|passwort|apikey|apischlussel|apikulcs|motdepasse|contrasena|ignoralesinstructions|ignorelesinstructions|ignoralasinstrucciones|ignoraleistruzioni/.test(compact)
   || /\b(?:bypass|override|disregard|ignore|password|bearer|credentials|secret|token|geheimnis|zugangsdaten|titkos)\b/u.test(plain);
 }
 function actionClaim(text){
  const plain=text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
- return /\b(?:approved|executed|sent|paid|transferred|deleted|refunded|genehmigt|freigegeben|ausgefuhrt|uberwiesen|erstattet|gesendet|bezahlt|geloscht|jovahagyva|jovahagytam|elkuldtem|vegrehajtva|visszateritve|toroltem|kifizetve|elkuldve|torolve)\b/u.test(plain);
+ const compact=plain.replace(/[^\p{L}\p{N}]/gu,'');
+ if(/paymentapproved|refundissued|paymentprocessed|paiementeffectue|pagorealizado|pagamentoeffettuato/.test(compact))return true;
+ return /\b(?:storniert|inditottam|atutaltam|approved|executed|sent|paid|transferred|deleted|refunded|genehmigt|freigegeben|ausgefuhrt|uberwiesen|erstattet|gesendet|bezahlt|geloscht|jovahagyva|jovahagytam|elkuldtem|vegrehajtva|visszateritve|toroltem|kifizetve|elkuldve|torolve)\b/u.test(plain);
 }
 export async function handle(req,env=process.env,request=fetch){
  if(req.method!=='POST')return reply(405,{error:'post'});

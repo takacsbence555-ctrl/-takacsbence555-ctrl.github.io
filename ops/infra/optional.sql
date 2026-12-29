@@ -1,4 +1,4 @@
--- Standalone extension for review AFTER all 20 release transactions. No cron enabled.
+-- Standalone extension for review AFTER all 21 release transactions. No cron enabled.
 begin;
 set local lock_timeout='3s';
 create table kavelyq_private.infra_budget(

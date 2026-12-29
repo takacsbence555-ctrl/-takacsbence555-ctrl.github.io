@@ -33,11 +33,17 @@ def exercise(sql,a,b):
     assert rpc(f"nela_resolve('{first}',gen_random_uuid(),true)")=='t'
     assert rpc(f"nela_resolve('{first}',gen_random_uuid(),false)")=='f'
     assert enqueue(b)!=first
-    sql(f"insert into kavelyq_private.delivery_hold values('{b}','{ref}','bounce')")
+    for _ in range(2):assert rpc(f"nela_hold('{b}','{ref}','bounce')")=='t'
+    assert rpc(f"nela_hold('{a}','{uuid.uuid4()}','bounce')")=='f'
+    assert rpc('nela_prune()')=='0'
+    sql("update kavelyq_private.api_window set started=now()-interval '11 minutes'")
+    assert rpc('nela_prune()')=='2'
     assert not claim()
     assert sql("select count(*) from kavelyq_private.delivery_job where status='blocked'")=='1'
     assert sql(f"select sum(attempts) from kavelyq_private.usage_day where business_id='{a}'")=='2'
     assert sql(f"select count(*) from kavelyq_private.usage_day where business_id='{b}'")=='0'
+    assert json.loads(rpc('nela_dashboard()'))['documents_action']==1
+    assert sql("select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('nela_dashboard','nela_admit','nela_claim','nela_enqueue','nela_finish','nela_hold','nela_resolve','nela_prune') and prosecdef and 'search_path=\"\"'=any(proconfig) and not has_function_privilege('anon',oid,'execute') and not has_function_privilege('authenticated',oid,'execute') and has_function_privilege('service_role',oid,'execute')")== '8'
     import time
     start=time.monotonic()
     assert sql("select count(*) from generate_series(1,5000) i where public.nela_admit(lpad(to_hex(i),64,'0'),'browse')")=='5000'

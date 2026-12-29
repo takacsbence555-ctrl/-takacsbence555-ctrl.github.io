@@ -27,3 +27,10 @@ node ops/infra/route.mjs "$tmp/sites/app/pilot-dist" https://ops-qa.netlify.app
 node --check "$tmp/sites/app/pilot-dist/app.js"
 grep -q 'ops-qa.netlify.app/api/guest' "$tmp/sites/app/pilot-dist/app.js"
 node "$tmp/sites/ops/ops/infra/worker.mjs"
+node ops/infra/economics.cjs >/dev/null
+node ops/infra/cache.mjs "$tmp/sites/app/pilot-dist"
+grep -Eq 'href="style-[0-9a-f]{64}.css"' "$tmp/sites/app/pilot-dist/index.html"
+test "$(grep -c immutable "$tmp/sites/app/pilot-dist/_headers")" = 1
+node "$tmp/sites/ops/ops/infra/delivery.mjs"
+node "$tmp/sites/ops/ops/infra/edge.mjs"
+node ops/infra/routed.test.mjs "$tmp/sites/app/pilot-dist"

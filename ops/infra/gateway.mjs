@@ -42,8 +42,8 @@ export async function guest(req,e,ip,net=fetch){
 export async function status(req,e,net=fetch){
  const headers={'cache-control':'no-store','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"};
  const fail=status=>new Response(null,{status,headers});
- if(!valid(e)||e.NELA_DASHBOARD!=='approved'||!(e.OPERATOR_TOKEN?.length>=40)||e.OPERATOR_TOKEN===e.SUPABASE_SERVICE_ROLE_KEY)return fail(503);
+ if(!valid(e)||e.NELA_DASHBOARD!=='approved'||!(e.OPERATOR_TOKEN?.length>=40)||e.OPERATOR_TOKEN===e.GUEST_SCOPE_KEY||e.OPERATOR_TOKEN===e.SUPABASE_SERVICE_ROLE_KEY)return fail(503);
  const actual=Buffer.from(req.headers.get('authorization')||''),expected=Buffer.from('Bearer '+e.OPERATOR_TOKEN);
  if(req.method!=='GET'||new URL(req.url).search||actual.length!==expected.length||!timingSafeEqual(actual,expected))return fail(401);
- try{return new Response(dashboard(await rpc(e,'nela_ops_status',{},net)),{headers:{...headers,'content-type':'text/html; charset=utf-8'}})}catch{return fail(503)}
+ try{const data=await rpc(e,'nela_dashboard',{},net);if(!Number.isSafeInteger(data?.documents_action))return fail(503);return new Response(dashboard(data),{headers:{...headers,'content-type':'text/html; charset=utf-8'}})}catch{return fail(503)}
 }

@@ -10,7 +10,7 @@ function setup(url='https://kavelyq.test/?view=booking',sites=false,zone='Europe
  w.scrollTo=()=>{};w.confirm=()=>true;w.fetch=async(url,opts)=>{const body=opts?.body?JSON.parse(opts.body):{},fn=url.split('/').pop();requests.push({fn,body});let result=null;
  if(url.endsWith("/auth/v1/user"))result={id:"11111111-1111-4111-8111-111111111111"};
  if(url.includes("/rest/v1/business_members?"))result=[];
- if(fn==='get_public_booking_catalog')result={business:{name:'Demo',site_booking:sites,calendar_window:sites==="window",timezone:zone},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
+ if(fn==='get_public_booking_catalog')result={business:{name:'Demo',site_booking:!!sites,calendar_window:sites==="window",timezone:zone},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
  if(fn==='site_availability')result=[{time:'10:00',site:'a',label:'North'},{time:'10:00',site:'b',siteLocal:'2030-01-15 04:00',siteZone:'America/New_York',label:'South <b>One</b>'}];
  if(fn==='booking_rights'&&sites)result={strict:true,withdrawal:true,received:body.p_confirm?'2026-12-26T09:30:00Z':null};
  if(fn==='get_public_availability')result=body.p_date.endsWith('04')?[]:['10:00','15:30','19:00'];
@@ -148,6 +148,22 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   assert.equal(x.q('#sumTime').textContent,'—');
   assert(!old.isConnected);x.w.close();
  });
+ await test('owner allocation pages reject duplicates, tenant changes, unsafe CSV and stale sessions',async()=>{
+  const x=setup();await settle();
+  const data=Array.from({length:401},(_,i)=>({id:String(i),created:'2037-01-01T10:00:00Z',kind:'balance',cents:100,tax_cents:17,tax_bps:2000,document:{number:'TEST-'+i,allocation:{staff:'s',primaryCents:9,assistantCents:3,rateBps:1200,shareBps:2500}}}));
+  const page=async p=>{
+   const offset=p.p_last===null?0:Number(p.p_last)+1;
+   return {business:'a',rows:data.slice(offset,offset+201)};
+  };
+  const rows=await x.w.sandboxBook(page,()=>true,'a');
+  assert.equal(rows.length,401);
+  assert.equal(x.w.allocationCsv(rows).split('\r\n').length,402);
+  assert.equal(x.w.compareTestStatement(rows,rows.map(r=>r.document.number+';100').join('\n'),10000).missing.length,0);
+  await assert.rejects(x.w.sandboxBook(page,()=>true,'b'),/scope/);
+  await assert.rejects(x.w.sandboxBook(page,()=>false,'a'),/expired/);
+  await assert.rejects(x.w.sandboxBook(()=>page({p_last:null}),()=>true,'a'),/invalid/);
+  rows[0].document.number='=unsafe';assert.throws(()=>x.w.allocationCsv(rows),/cell/);x.w.close();
+ });
  await test('batch shares the five-day strip and local midnight submits the matching business day',async()=>{
   const x=setup(undefined,'window');await settle();
   const prior=x.w.fetch,queries=[];
@@ -262,7 +278,11 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   f.elements.day.value='2030-01-02';f.requestSubmit();await settle();await settle();
   assert.equal(peak,2);assert.equal(total,5);assert(!out.querySelector('img'));
   assert.match(out.textContent,/11:00 · <img>[\s\S]*Unavailable[\s\S]*No openings/);
+  f.elements.only.click();assert.match(out.textContent,/3 of 5.*1 unavailable/);
+  assert.equal(x.qa('form[data-profile]').filter(v=>v.closest('article').hidden).length,2);
+  assert.equal(total,5);
   f.requestSubmit();f.elements.day.value='2030-01-03';f.elements.day.dispatchEvent(new x.w.Event('input',{bubbles:true}));await settle();
+  assert(x.qa('form[data-profile]').every(v=>!v.closest('article').hidden));
   assert.equal(out.textContent,'');assert.equal(total,7);x.w.close();
  });
  await test('directory search escapes salon and review fields, keeps the slug in one parameter',async()=>{
@@ -325,6 +345,7 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
    x.w.closeDrawer();
   }
   assert.equal(writes.filter(p=>p.op==='sale').length,2);
+  assert.equal(new Set(writes.filter(p=>p.op==='sale').map(p=>p.requestKey)).size,2);
   assert(!JSON.stringify(writes).includes('private client'));
   assert.equal(writes.find(p=>p.op==='analyse').topic,'revenue');
   x.w.close();
@@ -357,6 +378,27 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   x.w.dispatchEvent(new x.w.Event('pagehide'));
   assert(!x.q('#historyRows').textContent);
   assert.deepEqual(calls.slice(-2),['history','logout']);x.w.close();
+ });
+ await test('private wallet works without visits and closes on hide, delayed open or stale reply',async()=>{
+  const x=setup();await settle();
+  const calls=[],credits=[{kind:'gift',balance:1234,expires:'2037-01-02'},{kind:'<img>',balance:2,expires:'2038-01-02'}];
+  let release;
+  x.w.fetch=async(u,o)=>{
+   const p=JSON.parse(o.body).p;calls.push(p.op);
+   if(p.key==='delay'&&p.op==='history')await new Promise(r=>{release=r;});
+   return {ok:true,text:async()=>JSON.stringify(p.op==='history'?{rows:[],credits}:true)};
+  };
+  await x.w.customerHistory('a');
+  const box=x.q('#historyRows');
+  assert.match(box.textContent,/gift/);assert.match(box.textContent,/2037-01-02/);assert(!box.querySelector('img'));
+  Object.defineProperty(x.w.document,'hidden',{value:true,configurable:true});
+  x.w.document.dispatchEvent(new x.w.Event('visibilitychange'));
+  assert.equal(box.textContent,'');assert.deepEqual(calls,['history','logout']);
+  Object.defineProperty(x.w.document,'hidden',{value:false,configurable:true});
+  await x.w.customerHistory('b',Date.now()-601000);
+  assert.deepEqual(calls,['history','logout','logout']);
+  const waiting=x.w.customerHistory('delay');await settle();x.w.closeDrawer();release();await waiting;
+  assert.equal(x.q('#historyRows').textContent,'');assert.deepEqual(calls.slice(-2),['history','logout']);x.w.close();
  });
  await test('guest balance pass is cleared, failure permits retry, appeals never submit a pass',async()=>{
   const x=setup(undefined,true);await settle();

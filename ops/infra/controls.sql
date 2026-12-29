@@ -1,4 +1,4 @@
--- Optional after 20 and optional.sql. Service-only. No external actions.
+-- Optional after 21 and optional.sql. Service-only. No external actions.
 begin;
 set local lock_timeout='3s';
 create table kavelyq_private.api_window(
@@ -72,6 +72,27 @@ begin
  receipt=evidence,lease=null,due=now() where id=j and status='review';
  return found;
 end $$;
+create index delivery_pending on kavelyq_private.delivery_job(status,due) where status<>'accepted';
+create function public.nela_dashboard() returns jsonb language sql security definer set search_path='' as $$
+ select public.nela_ops_status() || jsonb_build_object(
+ 'documents_ready',count(*) filter(where status='ready'),
+ 'documents_action',count(*) filter(where status in ('review','dead','blocked')
+ or (status='leased' and due<=now()) or (status='ready' and due<now()-interval '15 minutes')))
+ from kavelyq_private.delivery_job where status<>'accepted'
+$$;
+create function public.nela_prune() returns bigint language sql security definer set search_path='' as $$
+ with stale as (select scope,lane from kavelyq_private.api_window where started<now()-interval '10 minutes'
+ order by started limit 5000 for update skip locked),
+ removed as (delete from kavelyq_private.api_window w using stale s where w.scope=s.scope and w.lane=s.lane returning 1)
+ select count(*) from removed
+$$;
+create function public.nela_hold(b uuid,r uuid,why text) returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ insert into kavelyq_private.delivery_hold(business_id,ref,reason)
+ select b,r,why where exists(select from kavelyq_private.delivery_job where business_id=b and ref=r)
+ on conflict do nothing;
+ return exists(select from kavelyq_private.delivery_hold where business_id=b and ref=r);
+end $$;
 do $$
 declare t text; f regprocedure;
 begin
@@ -79,7 +100,7 @@ begin
  execute format('alter table kavelyq_private.%I enable row level security',t);
  execute format('revoke all on kavelyq_private.%I from public,anon,authenticated',t);
  end loop;
- foreach f in array array['public.nela_admit(text,text)'::regprocedure,'public.nela_enqueue(uuid,uuid,text,bytea)'::regprocedure,
+ foreach f in array array['public.nela_dashboard()'::regprocedure,'public.nela_prune()'::regprocedure,'public.nela_hold(uuid,uuid,text)'::regprocedure,'public.nela_admit(text,text)'::regprocedure,'public.nela_enqueue(uuid,uuid,text,bytea)'::regprocedure,
  'public.nela_claim()'::regprocedure,'public.nela_finish(uuid,uuid,text,uuid)'::regprocedure,'public.nela_resolve(uuid,uuid,boolean)'::regprocedure] loop
  execute format('revoke all on function %s from public,anon,authenticated',f);
  execute format('grant execute on function %s to service_role',f);

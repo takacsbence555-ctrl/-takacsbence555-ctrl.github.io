@@ -7,9 +7,10 @@ from recovery import db,query,manifest
 from age_recovery import checked,atomic_decrypt_for_drill
 from drive_drill import replay
 ORDER=[line.split()[1] for line in (ROOT/'ops/infra/release.sha256').read_text().splitlines()]
-assert len(ORDER)==len(set(ORDER))==20
+assert len(ORDER)==len(set(ORDER))==21
 def verify(sql,step):
-    if step==20: sql((ROOT/'ops/infra/guest_acl.sql').read_text())
+    if step>=21: sql((ROOT/'ops/infra/allocation_acl.sql').read_text())
+    if step>=20: sql((ROOT/'ops/infra/guest_acl.sql').read_text())
     for stage,expr in [(17,"exists(select from pg_attribute where attrelid='kavelyq_private.plans'::regclass and attname='site_zone' and not attisdropped)"),(18,"to_regclass('kavelyq_private.customer_link') is not null"),(19,"to_regclass('kavelyq_private.listing_pin') is not null")]:
         assert sql('select '+expr)==('t' if step>=stage else 'f')
     if step>=17: sql((ROOT/'ops/infra/new_acl.sql').read_text())
@@ -58,7 +59,7 @@ def main():
             for key in identities: checked(['age-keygen','-o',str(key)])
             snapshots={}
             target=restore(dump('postgres'))
-            for step in range(21):
+            for step in range(len(ORDER)+1):
                 if step:
                     path=ROOT/ORDER[step-1]
                     if step==8:
@@ -87,7 +88,7 @@ def main():
                 enc=replay(enc)
                 snapshots[step]=(enc,key,hashlib.sha256(enc.read_bytes()).digest(),manifest(target))
                 if step>=8: verify(lambda text:execute(target,text),step)
-            for step in reversed(range(21)):
+            for step in reversed(range(len(ORDER)+1)):
                 enc,key,pin,before=snapshots[step]
                 out=folder/f'{step}.dump'
                 bad=folder/'truncated'
@@ -109,7 +110,7 @@ def main():
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_terms') is not null")==('t' if step>=8 else 'f')
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_invitations') is not null")==('t' if step>=6 else 'f')
                 print('PASS fresh restore stage',step,'tables',len(before['tables']),flush=True)
-            print('PASS 20 ordered commits, interrupted DDL, 21 Drive-mock encrypted checkpoints, 2 synthetic recipients, reverse recovery')
+            print('PASS 21 ordered commits, interrupted DDL, 22 Drive-mock encrypted checkpoints, 2 synthetic recipients, reverse recovery')
     finally:
         for name in owned: db(['dropdb','-U','postgres',name])
 if __name__=='__main__': main()

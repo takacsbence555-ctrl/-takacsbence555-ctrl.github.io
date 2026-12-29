@@ -21,3 +21,16 @@ module.exports={estimate,scenarios};
 if(require.main===module){
  for(const [n,c] of scenarios)console.log(Object.values(estimate(n,c)).map(x=>x===null?'quote':x.toFixed(2)).join(' '));
 }
+
+// An offline sensitivity analysis. EUR factor and contingency are explicit caller inputs.
+function portfolio(n,compute,{eurPerUsd,reserve,staff=4,views=120,hitRate=0,...usage}){
+ if(!Number.isFinite(eurPerUsd)||eurPerUsd<=0||!Number.isFinite(reserve)||reserve<0||
+ !Number.isSafeInteger(staff)||staff<1||!Number.isSafeInteger(views)||views<0||
+ !Number.isFinite(hitRate)||hitRate<0||hitRate>1)throw Error('invalid assumptions');
+ const model=estimate(n,compute,usage);
+ const windows=n*staff*views,requests=Math.ceil(windows*(1-hitRate)),unbatched=windows*5;
+ const euro=model.total===null?null:model.total*eurPerUsd*(1+reserve);
+ if(!Number.isSafeInteger(unbatched)||!Number.isSafeInteger(requests)||euro!==null&&!Number.isFinite(euro))throw Error('overflow');
+ return {unbatched,requests,availabilityUnits:requests*5,euro,average:euro===null?null:euro/n};
+}
+module.exports.portfolio=portfolio;

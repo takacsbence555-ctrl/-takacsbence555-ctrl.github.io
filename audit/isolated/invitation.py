@@ -77,3 +77,39 @@ with ThreadPoolExecutor(max_workers=6) as pool:
 assert results.count('won')==1 and results.count('rejected')==11,results
 sql(f"delete from kavelyq_private.campaign where id='{campaign}' and business_id='{tenant}'")
 print('PASS campaign approval race with 12 clients and one transition')
+
+# Post the same sandbox charge concurrently through independent owner sessions.
+# Isolated synthetic DB only. Never contact an external payment service.
+biz,actor,staff_id,service_id,previous_currency,key=sql("""
+select b.id,m.user_id,s.id,d.id,b.currency,gen_random_uuid()
+from public.business_members m join public.businesses b on b.id=m.business_id
+join public.staff s on s.business_id=b.id join public.services d on d.business_id=b.id
+join public.staff_services ss on ss.staff_id=s.id and ss.service_id=d.id
+where m.role='owner' and s.active and d.active and d.price_cents>0
+and kavelyq_private.business_accepts_live_operations(b.id)
+and not exists(select from kavelyq_private.demo_businesses where business_id=b.id)
+and (select count(*) from public.business_members mb where mb.user_id=m.user_id and mb.role in ('owner','manager'))=1
+order by b.id,s.id,d.id limit 1""").split('|')
+assert previous_currency.isalpha() and len(previous_currency)==3
+claims=f"select set_config('request.jwt.claims',jsonb_build_object('sub','{actor}','role','authenticated')::text,true);"
+booking=sql(f"""begin;
+{claims}
+update public.businesses set currency='EUR' where id='{biz}';
+insert into public.bookings(business_id,staff_id,service_id,starts_at,ends_at,source,status)
+values('{biz}','{staff_id}','{service_id}','2039-01-03 10:00+00','2039-01-03 10:30+00','owner','completed') returning id;
+commit;""").splitlines()[-3]
+def post_once(_):
+    return sql(f"""begin;
+    set local role authenticated;
+    {claims}
+    select public.business_tools(jsonb_build_object('op','sale','kind','balance','booking','{booking}','units',1,
+      'bps',2000,'revision',0,'requestKey','{key}'))->>'documentId';
+    commit;""").splitlines()[-2]
+try:
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        ids=list(pool.map(post_once,range(12)))
+    assert len(set(ids))==1 and len(ids[0])==36
+    assert sql(f"select count(*),sum(cents) from kavelyq_private.sandbox_sale where business_id='{biz}' and booking='{booking}'")=='1|1'
+finally:
+    sql(f"delete from public.bookings where business_id='{biz}' and id='{booking}';update public.businesses set currency='{previous_currency}' where id='{biz}'")
+print('PASS 12 independent sandbox retries, one stable document and one cent')

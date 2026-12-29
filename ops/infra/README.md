@@ -1,6 +1,6 @@
-# NELAVUDARI | offline operations overlay | 2026-12-27
+# NELAVUDARI | 2026-12-29 | isolated integration
 
-Reviewed against acc4add86061f89be59efa7b99d91a53cfbf3dae, PR 10. The isolated test workflow is active for this branch. Real backups, provider calls, activation and site publication remain outside CI. No credentials. Do not publish or add private configuration to the product repo.
+Product d1c174cc7a4332a0d1b36ebd275f4655d1c75e92 on PR 10. Only release.sha256 is the ordered 21-step inventory. The 29 December section of RUNBOOK.md supersedes earlier instructions below. Additional optional scripts are separate from product history. Publication, provider traffic and production changes stay disabled. Verify exact HEAD and CI before any use.
 
 ## Offline verification
 
@@ -25,3 +25,7 @@ Do not start until processor contracts, region, account, budget, identity recove
 ## Full candidate after the first eight
 
 Run bash ops/infra/check.sh before any drill. Require product/extensions.sha256 identical to commerce.sha256. Continue in that exact file order with commerce, simulation, stock-integrity, salon, business, visits, administration, portal. One transaction per migration. Stop on any drift. Require the ACL checks through the current stage and a new encrypted restore point at each boundary. rehearse.py is disposable Compose CI only. No real identities. The optional.sql rehearsal is separate, never a seventeenth product migration. Use RUNTIME.example as a names-only reference with the split packages. Review RUNBOOK.md and AT_ANLAGEN_DE.md together with docs/launch before any provider or customer step.
+
+## Persistent checkpoint · 29 December
+Product 82ac4abe84188c3923a6d9599064d010294fde0d passed all eight runs including the corrected calendar fixture. Previous overlay ae5bfe5259eb934a5d78fb9ceac320fc6325423a isolated run 52493067219 passed 20 steps. Regression 52493067282 failed before the fixture fix. This update imports the exact product blobs except the isolated workflow and vercel.json. Local check.sh passed 68 Node cases, 18 Python tests, 32 CI conditions and the 27 routed client calls with mocked transport. Verify both Actions on the new SHA, including restored allocation ACL and operator queue controls. Keep live pilot and commerce closed. See RUNBOOK.md for activation boundaries. No production authorization. The 36 pricing scenarios are reproducible with node ops/infra/economics.cjs and are not invoices.
+Latest overlay also includes d1c174cc7a4332a0d1b36ebd275f4655d1c75e92 wallet privacy and directory changes. Local recheck passed 70 Node tests. compare-infra returned empty append, missing and unexpected lists.

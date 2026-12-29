@@ -11,4 +11,4 @@ if __name__=='__main__':
     assert estimate(10)==(10,136.0,10,80)
     assert estimate(1,seconds=4)[1]>300
     print('salons,modeled_credits,mean_auth_day,mean_booking_mail_day')
-    for count in (10,50,100,500,1000):print(*estimate(count),sep=',')
+    for count in (10,50,100,500,1000,5000):print(*estimate(count),sep=',')

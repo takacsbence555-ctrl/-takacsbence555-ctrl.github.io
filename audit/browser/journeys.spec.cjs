@@ -130,3 +130,26 @@ test('directory radius keeps coordinates local, recovers from failure and orders
  for(const x of calls)expect(Object.keys(x).sort()).toEqual(['city','page','stars','term']);
  await press(page.locator('.drawer-close'),info);await expect(page.locator('#salesEntry')).toBeVisible();
 });
+test('private wallet with no visits, sign-out and network failure',async({page},info)=>{
+ await booking(page);
+ let fail=false;
+ const calls=[];
+ await page.route('**/rest/v1/rpc/customer_access',async route=>{
+  const {p}=route.request().postDataJSON();calls.push(p.op);
+  if(fail&&p.op==='history')return route.abort();
+  return route.fulfill({json:p.op==='history'?{rows:[],credits:[{kind:'gift',balance:1234,expires:'2037-01-02'}]}:true});
+ });
+ await page.evaluate(()=>window.customerHistory('fixture'));
+ const box=page.locator('#historyRows');
+ await expect(box.getByRole('heading',{name:'Active benefits'})).toBeVisible();
+ await expect(box).toContainText('2037-01-02');
+ await expect(page.locator('#endHistory')).toBeFocused();
+ await press(page.locator('#endHistory'),info);
+ await expect(box).toBeEmpty();
+ await expect.poll(()=>calls.slice()).toEqual(['history','logout']);
+ fail=true;
+ await page.evaluate(()=>window.customerHistory('fixture2'));
+ await expect(page.locator('#historyState')).toContainText('History unavailable');
+ await expect(box).toBeEmpty();
+ await press(page.locator('#endHistory'),info);
+});

@@ -107,3 +107,13 @@ Run node --test audit/priority.test.cjs for the local multilingual screening cor
 
 ## Step 20 · location calendar
 Verify a site-local day across midnight preserves original staff, quote, site, business date and time at submission. One public request per employee for five business days, up to four workers. Cache hits are advisory. Booking still rechecks availability. Measure database cost separately, as the batch still computes up to five daily schedules. Group bookings and rescheduling require independent local-day acceptance.
+
+## Step 21 · persistent sandbox allocations
+Only synthetic EUR. New sandbox_sale documents snapshot the effective booking-day commission and split per charge. Gross-inclusive per-charge rounding, no-show excluded. Refunds reverse differences of rounded outstanding balances using the original snapshots. No retroactive guess for old rows. A charge posted before an assistant split retains its original allocation. This is not payroll or evidence of bank settlement. Keys are stable within the submitted form and scoped by business. Legacy clients still use booking revisions. Verify retry, changed-payload conflict, rollback, concurrent duplicate sessions and owner-only cursor pagination. Maximum 10,000 rows per local comparison, no uploaded statement. Separate page requests do not provide a database-wide snapshot. Bookings can cascade-delete the sandbox rows. Production records need a separate retention and immutable posting policy.
+
+## 29 December · session and analysis follow-up
+
+- F / N — See up to 100 active balances without a completed appointment, request eligible redemption only against completed visits. On backgrounding discard history and try logout, even if a response is pending. Exercise synthetic desktop and mobile, network failure, expiry, output escaping and keyboard focus. Still need autonomous recovery, real device and external identity verification.
+- N — Expand local Operator input and output examples with 18 more cases. Pattern checks supplement authorization, quota and approval. No real model accuracy or adversarial completeness claim.
+- T / N — Budget each calendar window as five availability evaluations. Compare scenarios in salon-costs.md. The gateway must still enforce weighted limits and prevent direct bypass.
+- T / F / B — After comparing selected services, filter the current directory page without additional requests. Failed checks are counted separately. Edits invalidate the comparison and restore profiles. Pins remain a view of the entire result page. Global availability ranking is pending.

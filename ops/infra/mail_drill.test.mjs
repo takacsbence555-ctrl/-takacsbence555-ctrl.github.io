@@ -54,10 +54,54 @@ test('isolated guest gateway, spoofed headers ignored, provider denial, dashboar
  assert.equal((await guest(req(),e,'127.0.0.1',async()=>Response.json(false))).status,429);
  assert.equal((await status(req(),e,net)).status,401);
  const snapshot=new Date().toISOString();
- const record={snapshot,health:{isolation:true,stale:false,unacknowledged:false},dead_email:0,reviews:0,brevo_overdue:false,brevo_pending:0,lanes:['offers','campaigns','retention','renewals'].map(task=>({task,succeeded:snapshot,failures:0}))};
+ const record={snapshot,documents_ready:0,documents_action:1,health:{isolation:true,stale:false,unacknowledged:false},dead_email:0,reviews:0,brevo_overdue:false,brevo_pending:0,lanes:['offers','campaigns','retention','renewals'].map(task=>({task,succeeded:snapshot,failures:0}))};
  const r=await status(new Request(e.OPS_ORIGIN+'/api/ops-status',{headers:{authorization:'Bearer '+e.OPERATOR_TOKEN}}),e,async()=>Response.json(record));
- assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');
+ assert.equal(r.status,200);assert.match(await r.text(),/Beavatkozás szükséges/);assert.equal(r.headers.get('cache-control'),'no-store');
  assert.equal((await worker.fetch(req(),e)).status,404);
  const edge=req();Object.defineProperty(edge,'cf',{value:{}});edge.headers.set('cf-connecting-ip','127.0.0.1');
  const original=globalThis.fetch;try{globalThis.fetch=net;assert.equal((await worker.fetch(edge,e)).status,200)}finally{globalThis.fetch=original}
+});
+import {render,enqueue,drain} from './delivery.mjs';
+import {due,tick,budget,pulse} from './edge.mjs';
+test('DE messages, zero-work exit and unknown acceptance',async()=>{
+ const data={salon:'Test',service:'Haarschnitt',utc:'2027-01-03T10:00:00Z',timezone:'Europe/Vienna',reference:'QA',total:'10 EUR',refund:'0 EUR',contact:'qa@example.invalid',approvedOrigin:'https://demo.invalid',manage:'https://demo.invalid/#manage='+crypto.randomUUID()};
+ assert.ok(render('confirmation',data).includes('11:00'));
+ assert.ok(render('reminder',data).includes('Termin verwalten'));
+ assert.ok(!render('cancel',data).includes('#manage'));
+ assert.throws(()=>render('confirmation',{...data,timezone:''}));
+ const q=[];let outcome;
+ async function rpc(name,args){
+  if(name==='nela_enqueue'){
+   const content=Buffer.from(args.d.slice(2),'hex');
+   q.push({id:crypto.randomUUID(),lease:crypto.randomUUID(),body:content.toString('base64'),digest:createHash('sha256').update(content).digest('hex')});return q[0].id;
+  }
+  if(name==='nela_claim')return q.shift()??null;
+  if(name==='nela_finish'){outcome=args.outcome;return true}
+  throw Error();
+ }
+ await enqueue(rpc,crypto.randomUUID(),crypto.randomUUID(),'confirmation',data);
+ assert.equal(await drain(rpc,async()=>{throw Error()}),1);assert.equal(outcome,'unknown');
+ assert.equal(await drain(rpc,async()=>assert.fail()),0);
+});
+test('alternate heartbeat, budget stops and shared cron without empty sends',async()=>{
+ assert.deepEqual([.2,.5,.75,.9,1,NaN].map(x=>budget(x,1)),['normal','review','reduce','essential-only','stop','stop']);
+ let seen=0,total=0;
+ for(let m=0;m<1440;m+=5)total+=due(m*60000).length;
+ assert.equal(total,816);
+ await tick(0,{dispatch:{enabled:true,hasWork:async()=>false,run:async()=>assert.fail(),heartbeat:async failed=>{assert.equal(failed,false);seen++}}});
+ assert.equal(seen,1);
+ await pulse('x'.repeat(30),true,async(url,o)=>{assert.ok(url.endsWith('/fail'));assert.equal(o.body,'');return new Response('OK')});
+});
+test('suppression only after independent provider match and tenant resolution',async()=>{
+ const {suppress}=await import('./delivery.mjs');
+ const k=randomBytes(32).toString('hex'),ref=createHmac('sha256',k).update('mail').digest('hex');
+ const inbox=[{ref,kind:'spam',stamp:12}],provider=[{'message-id':'mail',event:'spam',ts_event:12}];
+ let n=0;
+ const rpc=async(name,args)=>{assert.equal(name,'nela_hold');assert.deepEqual(args,{b:'A',r:'1',why:'complaint'});n++;return true};
+ const lookup=async x=>x===ref?[{b:'A',r:'1'}]:[];
+ await assert.rejects(suppress(inbox,[],k,lookup,rpc));
+ await assert.rejects(suppress(inbox,provider,k,async()=>[],rpc));
+ assert.equal(n,0);
+ assert.equal(await suppress(inbox,provider,k,lookup,rpc),1);
+ assert.equal(n,1);
 });
