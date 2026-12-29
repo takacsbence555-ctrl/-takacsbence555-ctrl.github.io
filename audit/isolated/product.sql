@@ -1,6 +1,6 @@
 begin;
 do $test$
-declare b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;ticket uuid; room_id uuid; second_ticket uuid;other_staff uuid;cap uuid;visit_data jsonb;
+declare saved_price int;b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;ticket uuid; room_id uuid; second_ticket uuid;other_staff uuid;cap uuid;visit_data jsonb;
 begin
  select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and not exists(select from kavelyq_private.resources where business_id=m.business_id) and not exists(select from kavelyq_private.test_ledger l where l.business_id=m.business_id) and (select count(*) from public.business_members mb where mb.user_id=m.user_id and mb.role in ('owner','manager'))=1 and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.material ma where ma.business_id=m.business_id) and exists(select from public.staff_services ss where ss.staff_id=s.id and ss.service_id=d.id) and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) order by m.business_id,s.id,d.id limit 1;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
@@ -14,7 +14,10 @@ begin
  raise exception 'open gate';
  exception when insufficient_privilege then assert sqlerrm='PUBLIC_INTAKE_CLOSED';end;
  insert into kavelyq_private.pilot_terms(business_id,intake,withdrawal,valid_until) values(b,'reservation',true,now()+interval '2 days');
+ select price_cents into saved_price from public.services where id=sv;
+ update public.services set price_cents=2000 where id=sv;
  insert into public.bookings(business_id,staff_id,service_id,customer_id,starts_at,ends_at,source,status) values(b,st,sv,cust,now(),now()+interval '30 min','guest','completed') returning id,manage_token into bk,tok;
+ update public.services set price_cents=saved_price where id=sv;
  assert public.booking_rights(tok,'Synthetic','qa@example.invalid',true)->>'received' is not null;
  perform public.booking_rights(tok,'Synthetic','qa@example.invalid',true);
  assert (select count(*) from kavelyq_private.withdrawals where booking=bk)=1;
@@ -208,7 +211,13 @@ begin
  begin perform public.business_tools(payload);raise exception 'foreign currency';exception when raise_exception then assert sqlerrm='EUR_ONLY';end;
  assert not exists(select from kavelyq_private.sandbox_sale where booking=dest);
  update public.businesses set currency='EUR' where id=b;
- assert public.business_tools(payload)->>'tax'='200';
+ chosen:=public.business_tools(payload||jsonb_build_object('requestKey',dest));
+ assert chosen->>'tax'='200' and chosen->>'documentId' is not null;
+ assert public.business_tools(payload||jsonb_build_object('requestKey',dest))=chosen;
+ begin perform public.business_tools(payload||jsonb_build_object('requestKey',dest,'units',1000));raise exception 'changed replay';exception when raise_exception then assert sqlerrm='REQUEST_CONFLICT';end;
+ assert public.sandbox_page(null,null)#>>'{rows,0,document,number}'=chosen->>'number';
+ assert public.sandbox_page(null,null)->>'business'=b::text;
+ assert not has_function_privilege('anon','public.sandbox_page(timestamptz,uuid)','execute');
  begin perform public.business_tools(payload); raise exception 'repeat';exception when raise_exception then assert sqlerrm='STALE';end;
  assert public.business_tools(payload||jsonb_build_object('kind','refund','units',600,'revision',1,'id',public.business_tools('{}')#>>'{ledger,0,id}'))->>'tax'='-100';
  assert exists(select from kavelyq_private.sandbox_sale r join kavelyq_private.sandbox_sale o on r.reference=o.id where r.booking=dest and r.document->>'originalNumber'=o.document->>'number' and r.document->>'legalInvoice'='false' and (r.document#>>'{lines,0,tax}')::int=-100);
@@ -266,6 +275,23 @@ begin
  assert not has_function_privilege('anon','public.commercial_ops(jsonb)','execute');
  perform public.commercial_ops(jsonb_build_object('op','split','id',bk,'staff',other_staff,'bps',3000));
  assert public.commercial_ops('{}')#>>'{splits,0,bps}'='3000';
+ -- Complete reversal at a changed rate must cancel both rounded shares exactly.
+ begin
+  assert (select booked_price_cents from public.bookings where id=bk)=2000;
+  perform public.business_tools(jsonb_build_object('op','commission','staff',st,'day','2000-01-01','bps',1250));
+  payload:=jsonb_build_object('op','sale','booking',bk,'kind','balance','units',1003,'bps',2000,'revision',0,'requestKey',gen_random_uuid());
+  chosen:=public.business_tools(payload);
+  assert chosen#>>'{allocation,poolCents}'='125' and chosen#>>'{allocation,assistantCents}'='38';
+  perform public.commercial_ops(jsonb_build_object('op','split','id',bk,'staff',other_staff,'bps',7000));
+  perform public.business_tools(jsonb_build_object('op','commission','staff',st,'day','2000-01-01','bps',5000));
+  payload:=jsonb_build_object('op','sale','booking',bk,'kind','refund','units',333,'revision',1,'id',chosen->>'documentId','requestKey',gen_random_uuid());
+  chosen:=public.business_tools(payload);
+  assert chosen=public.business_tools(payload) and chosen#>>'{allocation,shareBps}'='3000';
+  perform public.business_tools(payload||jsonb_build_object('units',670,'revision',2,'requestKey',gen_random_uuid()));
+  assert (select count(*)=3 and sum(cents)=0 and sum(tax_cents)=0 and sum((document#>>'{allocation,primaryCents}')::integer)=0 and sum((document#>>'{allocation,assistantCents}')::integer)=0 from kavelyq_private.sandbox_sale where booking=bk);
+  raise exception 'rollback fixture';
+ exception when raise_exception then if sqlerrm<>'rollback fixture' then raise;end if;end;
+ assert not exists(select from kavelyq_private.sandbox_sale where booking=bk);
  perform public.commercial_ops('{"op":"profile","bio":"Synthetic","latitude":48,"longitude":16}');
  assert public.find_salons('{"city":"QA place"}')#>>'{0,bio}'='Synthetic';
  assert public.find_nearby('{"city":"QA place","lat":48,"lon":16,"km":1}')#>>'{0,bio}'='Synthetic';

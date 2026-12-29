@@ -10,7 +10,7 @@ function setup(url='https://kavelyq.test/?view=booking',sites=false,zone='Europe
  w.scrollTo=()=>{};w.confirm=()=>true;w.fetch=async(url,opts)=>{const body=opts?.body?JSON.parse(opts.body):{},fn=url.split('/').pop();requests.push({fn,body});let result=null;
  if(url.endsWith("/auth/v1/user"))result={id:"11111111-1111-4111-8111-111111111111"};
  if(url.includes("/rest/v1/business_members?"))result=[];
- if(fn==='get_public_booking_catalog')result={business:{name:'Demo',site_booking:sites,calendar_window:sites==="window",timezone:zone},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
+ if(fn==='get_public_booking_catalog')result={business:{name:'Demo',site_booking:!!sites,calendar_window:sites==="window",timezone:zone},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
  if(fn==='site_availability')result=[{time:'10:00',site:'a',label:'North'},{time:'10:00',site:'b',siteLocal:'2030-01-15 04:00',siteZone:'America/New_York',label:'South <b>One</b>'}];
  if(fn==='booking_rights'&&sites)result={strict:true,withdrawal:true,received:body.p_confirm?'2026-12-26T09:30:00Z':null};
  if(fn==='get_public_availability')result=body.p_date.endsWith('04')?[]:['10:00','15:30','19:00'];
@@ -147,6 +147,22 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   x.qa('.date-strip button')[1].click();old.click();await settle();
   assert.equal(x.q('#sumTime').textContent,'—');
   assert(!old.isConnected);x.w.close();
+ });
+ await test('owner allocation pages reject duplicates, tenant changes, unsafe CSV and stale sessions',async()=>{
+  const x=setup();await settle();
+  const data=Array.from({length:401},(_,i)=>({id:String(i),created:'2037-01-01T10:00:00Z',kind:'balance',cents:100,tax_cents:17,tax_bps:2000,document:{number:'TEST-'+i,allocation:{staff:'s',primaryCents:9,assistantCents:3,rateBps:1200,shareBps:2500}}}));
+  const page=async p=>{
+   const offset=p.p_last===null?0:Number(p.p_last)+1;
+   return {business:'a',rows:data.slice(offset,offset+201)};
+  };
+  const rows=await x.w.sandboxBook(page,()=>true,'a');
+  assert.equal(rows.length,401);
+  assert.equal(x.w.allocationCsv(rows).split('\r\n').length,402);
+  assert.equal(x.w.compareTestStatement(rows,rows.map(r=>r.document.number+';100').join('\n'),10000).missing.length,0);
+  await assert.rejects(x.w.sandboxBook(page,()=>true,'b'),/scope/);
+  await assert.rejects(x.w.sandboxBook(page,()=>false,'a'),/expired/);
+  await assert.rejects(x.w.sandboxBook(()=>page({p_last:null}),()=>true,'a'),/invalid/);
+  rows[0].document.number='=unsafe';assert.throws(()=>x.w.allocationCsv(rows),/cell/);x.w.close();
  });
  await test('batch shares the five-day strip and local midnight submits the matching business day',async()=>{
   const x=setup(undefined,'window');await settle();
@@ -325,6 +341,7 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
    x.w.closeDrawer();
   }
   assert.equal(writes.filter(p=>p.op==='sale').length,2);
+  assert.equal(new Set(writes.filter(p=>p.op==='sale').map(p=>p.requestKey)).size,2);
   assert(!JSON.stringify(writes).includes('private client'));
   assert.equal(writes.find(p=>p.op==='analyse').topic,'revenue');
   x.w.close();
