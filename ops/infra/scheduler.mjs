@@ -59,11 +59,26 @@ export async function health(env,net=fetch){
  let severity='P1';
  try{
   if(!valid(env))stop();
-  const report=await rpc(env,call,'nela_ops_status');
+  const report=await rpc(env,call,'nela_dashboard');
   const data=report?.health;
   if(data?.isolation===false)severity='P0';
+  if(data?.isolation!==true)stop();
+  if(env.NELA_PRUNE==='approved'){
+   const removed=await rpc(env,call,'nela_prune');
+   if(!Number.isSafeInteger(removed)||removed<0||removed>=5000)stop();
+  }
   if(report?.brevo_overdue!==false||!Array.isArray(report?.lanes)||report.lanes.length!==4||report.lanes.some(x=>x.failures!==0)||report.dead_email!==0)stop();
   if(data?.isolation!==true||data.stale!==false||data.unacknowledged!==false)stop();
+  const now=Date.now(), snapshot=Date.parse(report.snapshot);
+  if(!Number.isFinite(snapshot)||Math.abs(snapshot-now)>120000||report.documents_action!==0||
+   !Number.isSafeInteger(report.documents_ready)||report.documents_ready<0)stop();
+  for(const [task,minutes] of Object.entries({offers:15,campaigns:45,retention:150,renewals:150})){
+   const rows=report.lanes.filter(x=>x.task===task);
+   if(rows.length!==1)stop();
+   if(env['NELA_'+task.toUpperCase()]!=='approved')continue;
+   const last=Date.parse(rows[0].succeeded);
+   if(!Number.isFinite(last)||last>snapshot||snapshot-last>minutes*60000)stop();
+  }
   const r=await call(env.APP_ORIGIN+'/',{cache:'no-store'});
   if(r.status!==200||!r.headers.get('cache-control')?.includes('no-store')||
    !r.headers.get('content-security-policy')?.includes("frame-ancestors 'none'")||

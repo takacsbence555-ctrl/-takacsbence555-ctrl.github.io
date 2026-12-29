@@ -76,6 +76,15 @@ def rehearse(source):
             query(target,(ROOT/'ops/infra/guest_acl.sql').read_text())
             assert query(target,"select public.nela_ops_status()->>'brevo_pending'")=='10001'
             assert query(target,"select not has_function_privilege('anon','public.nela_brevo_event(text,text,bigint)','execute') and not has_table_privilege('authenticated','kavelyq_private.brevo_inbox','select')")=='t'
+            assert query(target,"select count(*) from kavelyq_private.delivery_job where status='leased'")=='1'
+            query(target,"update kavelyq_private.delivery_job set due=now()-interval '1 minute' where status='leased'")
+            assert query(target,"select public.nela_claim() is null")=='t'
+            assert query(target,"select count(*) from kavelyq_private.delivery_job where status='review'")=='1'
+            assert query(target,"select count(*) from kavelyq_private.delivery_job where status='dead'")=='1'
+            assert query(target,"select count(*) from kavelyq_private.delivery_job where status='blocked'")=='106'
+            from gate_ci import close
+            close(lambda statement: db(['psql','-X','-qAt','-U','postgres','-d',target,'-v','ON_ERROR_STOP=1'],input=statement.encode()).decode().strip())
+            print('PASS post-restore no automatic resubmission, preserved holds and dead letter, guest lockdown')
             for name,raw in payload.items():
                 dest=path/'restored'/name
                 dest.parent.mkdir(parents=True,exist_ok=True)

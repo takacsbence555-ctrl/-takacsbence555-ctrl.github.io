@@ -1,3 +1,16 @@
+import {isIP} from 'node:net';
+// Only platform metadata, never request headers. Group IPv6 privacy addresses by /64.
+function network(ip){
+ if(typeof ip!=='string'||ip.includes('%')||ip.length>45)return null;
+ if(isIP(ip)===4)return ip;
+ if(isIP(ip)!==6)return null;
+ const host=new URL('https://['+ip+']/').hostname.slice(1,-1);
+ const [left,right]=host.split('::').map(part=>part?part.split(':'):[]);
+ const words=right?[...left,...Array(8-left.length-right.length).fill('0'),...right]:left;
+ if(words.slice(0,6).join(':')==='0:0:0:0:0:ffff')
+  return words.slice(6).flatMap(x=>[parseInt(x,16)>>8,parseInt(x,16)&255]).join('.');
+ return words.slice(0,4).join(':')+'::/64';
+}
 import {rules} from './guest_policy.mjs';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {dashboard} from './reports.mjs';
@@ -28,12 +41,13 @@ export async function guest(req,e,ip,net=fetch){
  if(req.headers.get('origin')!==e.APP_ORIGIN||new URL(req.url).search)return reply(403);
  headers['access-control-allow-origin']=e.APP_ORIGIN;
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'access-control-allow-methods':'POST','access-control-allow-headers':'Content-Type'}});
- if(req.method!=='POST'||!ip||!/^[a-f0-9.:]{2,45}$/i.test(ip)||req.headers.get('content-type')!=='application/json')return reply(400);
+ const scope=network(ip);
+ if(req.method!=='POST'||!scope||req.headers.get('content-type')!=='application/json')return reply(400);
  let payload;try{payload=await bounded(req)}catch{return reply(400)}
  const rule=rules.get(payload?.fn);
  if(!rule||!payload.params||typeof payload.params!=='object'||Array.isArray(payload.params))return reply(400);
  try{
-  const p_scope=createHmac('sha256',e.GUEST_SCOPE_KEY).update(ip).digest('hex');
+  const p_scope=createHmac('sha256',e.GUEST_SCOPE_KEY).update(scope).digest('hex');
   const ok=await rpc(e,'nela_admit',{p_scope,p_lane:payload.fn==='calendar_window'?'calendar':rule.group},net);
   if(ok!==true)return reply(ok===false?429:503);
   return reply(200,await rpc(e,payload.fn,payload.params,net));

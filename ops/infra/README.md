@@ -1,6 +1,6 @@
 # NELAVUDARI | 2026-12-29 | isolated integration
 
-Product d1c174cc7a4332a0d1b36ebd275f4655d1c75e92 on PR 10. Only release.sha256 is the ordered 21-step inventory. The 29 December section of RUNBOOK.md supersedes earlier instructions below. Additional optional scripts are separate from product history. Publication, provider traffic and production changes stay disabled. Verify exact HEAD and CI before any use.
+Product c214a9c99818dc9edbed40588b6cf98a142b5615 on PR 10. Read CONTINUITY.md first. Only release.sha256 is the ordered 21-step inventory. The 29 December section of RUNBOOK.md supersedes earlier instructions below. Additional optional scripts are separate from product history. Publication, provider traffic and production changes stay disabled. Verify exact HEAD and CI before any use.
 
 ## Offline verification
 

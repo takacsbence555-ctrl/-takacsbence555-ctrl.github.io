@@ -44,6 +44,30 @@ def exercise(sql,a,b):
     assert sql(f"select count(*) from kavelyq_private.usage_day where business_id='{b}'")=='0'
     assert json.loads(rpc('nela_dashboard()'))['documents_action']==1
     assert sql("select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('nela_dashboard','nela_admit','nela_claim','nela_enqueue','nela_finish','nela_hold','nela_resolve','nela_prune') and prosecdef and 'search_path=\"\"'=any(proconfig) and not has_function_privilege('anon',oid,'execute') and not has_function_privilege('authenticated',oid,'execute') and has_function_privilege('service_role',oid,'execute')")== '8'
+    # A burst of held jobs cannot starve the next eligible tenant.
+    sql(f"""insert into kavelyq_private.delivery_job(business_id,ref,kind,document,due)
+        select '{b}',gen_random_uuid(),'cancel',convert_to('held','UTF8'),now()-interval '1 minute' from generate_series(1,105);
+        insert into kavelyq_private.delivery_hold select business_id,ref,'bounce'
+        from kavelyq_private.delivery_job where kind='cancel';""")
+    pending=rpc(f"nela_enqueue('{a}','{ref}','contract',convert_to('new','UTF8'))")
+    lease=json.loads(claim())
+    assert lease['id']==pending and not claim()
+    assert sql("select count(*) from kavelyq_private.delivery_job where status='blocked'")=='106'
+    for attempt in range(5):
+        assert finish(pending,lease['lease'],'rejected')=='t'
+        assert not claim()
+        if attempt<4:
+            sql(f"update kavelyq_private.delivery_job set due=now() where id='{pending}'")
+            lease=json.loads(claim())
+            assert lease['id']==pending
+    assert sql(f"select status from kavelyq_private.delivery_job where id='{pending}'")=='dead'
+    assert rpc(f"nela_resolve('{pending}',gen_random_uuid(),false)")=='f'
+    # Backup with an outstanding lease. Recovery must quarantine, never resend.
+    rpc(f"nela_enqueue('{a}','{ref}','reminder',convert_to('leased','UTF8'))")
+    assert json.loads(claim())['lease']
+    print('PASS 105 suppressed references, independent tenant progress, five refusals to dead letter')
+    sql((root/'waitlist_plan.sql').read_text())
+    print('PASS selective service and staff lookup plans on 50000 synthetic requests, transaction rolled back')
     import time
     start=time.monotonic()
     assert sql("select count(*) from generate_series(1,5000) i where public.nela_admit(lpad(to_hex(i),64,'0'),'browse')")=='5000'

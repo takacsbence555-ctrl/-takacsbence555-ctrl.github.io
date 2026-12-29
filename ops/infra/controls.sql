@@ -46,7 +46,14 @@ begin
  -- A worker crash after submission cannot safely be retried without evidence.
  update kavelyq_private.delivery_job set status='review' where id in
  (select id from kavelyq_private.delivery_job where status='leased' and due<=now() order by due limit 100 for update skip locked);
- select * into x from kavelyq_private.delivery_job where status='ready' and due<=now() order by due,id limit 1 for update skip locked;
+ -- A held reference must not hide another tenant's due work.
+ update kavelyq_private.delivery_job set status='blocked' where id in
+ (select j.id from kavelyq_private.delivery_job j where j.status='ready' and j.due<=now()
+  and exists(select from kavelyq_private.delivery_hold h where h.business_id=j.business_id and h.ref=j.ref)
+  order by j.due,j.id limit 100 for update of j skip locked);
+ select j.* into x from kavelyq_private.delivery_job j where j.status='ready' and j.due<=now()
+ and not exists(select from kavelyq_private.delivery_hold h where h.business_id=j.business_id and h.ref=j.ref)
+ order by j.due,j.id limit 1 for update of j skip locked;
  if not found then return null;end if;
  if exists(select from kavelyq_private.delivery_hold where business_id=x.business_id and ref=x.ref) then
  update kavelyq_private.delivery_job set status='blocked' where id=x.id;return null;end if;

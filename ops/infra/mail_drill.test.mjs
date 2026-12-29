@@ -49,6 +49,13 @@ test('isolated guest gateway, spoofed headers ignored, provider denial, dashboar
  let calls=0;
  const net=async(url,opt)=>{calls++;if(url.endsWith('nela_admit')){assert.equal(JSON.parse(opt.body).p_lane,'calendar');return Response.json(true)}return Response.json([])};
  assert.equal((await guest(req(),e,'127.0.0.1',net)).status,200);assert.equal(calls,2);
+ const scopes=[];
+ const quota=async(url,opt)=>{scopes.push(JSON.parse(opt.body).p_scope);return Response.json(false)};
+ for(const ip of ['192.0.2.1','::ffff:192.0.2.1','2001:db8::1','2001:0db8:0:0::2','2001:db8:0:1::1'])
+  assert.equal((await guest(req(),e,ip,quota)).status,429);
+ assert.equal(scopes[0],scopes[1]);assert.equal(scopes[2],scopes[3]);assert.notEqual(scopes[3],scopes[4]);
+ for(const ip of ['::1%lo','dead','999.0.0.1'])assert.equal((await guest(req(),e,ip,quota)).status,400);
+ assert.equal(scopes.length,5);
  assert.equal((await guest(req(),e,null,net)).status,400);
  assert.equal((await guest(req('owner_dashboard'),e,'127.0.0.1',net)).status,400);
  assert.equal((await guest(req(),e,'127.0.0.1',async()=>Response.json(false))).status,429);

@@ -17,7 +17,7 @@ globalThis.fetch=async (url,opt)=>{
  if(url.startsWith('https://hc-ping.com/')&&opt.body==='')return new Response('OK');
  if(!url.startsWith(p+'/rest/v1/rpc/'))throw Error('offline');
  const method=url.split('/').pop();
- if(method==='nela_ops_status')return Response.json({health:{isolation:true,stale:false,unacknowledged:false},brevo_overdue:false,lanes:Array(4).fill({failures:0}),dead_email:0});
+ if(method==='nela_dashboard')return Response.json({snapshot:new Date().toISOString(),documents_ready:0,documents_action:0,health:{isolation:true,stale:false,unacknowledged:false},brevo_overdue:false,lanes:['offers','campaigns','retention','renewals'].map(task=>({task,failures:0,succeeded:new Date(Date.now()-1000).toISOString()})),dead_email:0});
  assert.ok(['nela_offers','nela_campaigns','nela_retention','nela_renewals'].includes(method));return Response.json(true);
 };
 const req=new Request(app+'/api/owner-priority',{method:'POST'});
