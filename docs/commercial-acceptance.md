@@ -117,3 +117,9 @@ Only synthetic EUR. New sandbox_sale documents snapshot the effective booking-da
 - N — Expand local Operator input and output examples with 18 more cases. Pattern checks supplement authorization, quota and approval. No real model accuracy or adversarial completeness claim.
 - T / N — Budget each calendar window as five availability evaluations. Compare scenarios in salon-costs.md. The gateway must still enforce weighted limits and prevent direct bypass.
 - T / F / B — After comparing selected services, filter the current directory page without additional requests. Failed checks are counted separately. Edits invalidate the comparison and restore profiles. Pins remain a view of the entire result page. Global availability ranking is pending.
+
+## 29 December · planning and private state
+
+- N — Eight rolling weekly totals, most recent first. Suppress the weighted four-week estimate below four positive weeks. Display historical weekly baseline error for four holdouts separately. Compare the next 30 days of reservations and shift minutes as a prompt to review. Never infer availability or annual seasonality. No model call or new data source.
+- N — Render Operator decision fields as text. Clear cached snapshots and drawer contents on sign-out. Ignore stale generations and late balance replies. Clear private codes on background or close. Confirm in actual device tests before accepting.
+- N — 5,000 synthetic constant weekly histories. Test 10,000 synthetic ledger rows, 50 pages, exact local agreement, and rejection above the limit. No throughput guarantee.

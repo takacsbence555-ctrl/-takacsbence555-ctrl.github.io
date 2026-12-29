@@ -248,3 +248,38 @@ test('local operator rejects disguised instructions and completed action claims'
   assert.equal(answer.source,'rules',analysis);assert.equal(answer.requiresApproval,true);
  }
 });
+test('owner planning uses earlier weeks only and withholds sparse or invalid projections',()=>{
+ const source=require('node:fs').readFileSync(__dirname+'/../app.js','utf8');
+ const review=require('node:vm').runInNewContext(source.slice(source.indexOf('function planningReview('),source.indexOf('async function openDesk('))+';planningReview',{escLive:String});
+ const f={history:[800,700,600,500,400,300,200,100],next30:1000,scheduled_minutes:60,reserved_minutes:90};
+ const render=x=>review({...f,...x},v=>v+' cents');
+ assert.match(render(),/2600 cents.*1000 cents.*up by 1600 cents.*2067 cents.*error of 250 cents.*overlapping commitments/);
+ assert.match(render({scheduled_minutes:0}),/Enter shifts/);
+ assert.match(render({reserved_minutes:30,history:f.history.slice().reverse()}),/Review service mix/);
+ assert.match(render({history:[0,0,0,0,1,1,1,0]}),/Estimate withheld/);
+ for(const x of [{history:[]},{history:Array(8).fill(-1)},{history:Array(8).fill(Number.MAX_SAFE_INTEGER)},{next30:null},{scheduled_minutes:Infinity}]){
+  assert.match(render(x),/unavailable/);
+ }
+ for(let n=0;n<5000;n++){
+  const output=render({history:Array(8).fill(n)});
+  assert(output.includes(n?'error of 0 cents':'Estimate withheld'));
+  if(n)assert(output.includes('Weighted next four weeks '+(4*n)+' cents'));
+ }
+});
+test('bounded sandbox reconciliation at 10000 rows rejects overflow without returning partial exports',async()=>{
+ const source=require('node:fs').readFileSync(__dirname+'/../app.js','utf8');
+ const ledger=require('node:vm').runInNewContext(source.slice(source.indexOf('function compareTestStatement('),source.indexOf('function testSaleWindow('))+';({sandboxBook,allocationCsv,compareTestStatement})');
+ const rows=Array.from({length:10000},(_,i)=>({id:String(i),created:'2037-01-01T12:00:00Z',kind:'deposit',cents:500,tax_cents:83,tax_bps:2000,document:{number:'TEST-'+i}}));
+ let calls=0;
+ const read=()=>ledger.sandboxBook(async({p_last})=>{
+  calls++;const start=p_last===null?0:Number(p_last)+1;
+  return {business:'a',rows:rows.slice(start,start+201)};
+ },()=>true,'a');
+ const book=await read();
+ assert.equal(calls,50);
+ assert.equal(ledger.allocationCsv(book).split('\r\n').length,10001);
+ const diffs=ledger.compareTestStatement(book,rows.map(r=>r.document.number+';500').join('\n'),10000);
+ assert.equal(diffs.missing.length+diffs.different.length+diffs.unknown.length,0);
+ rows.push({...rows[0],id:'10000'});
+ await assert.rejects(read(),/limit/);
+});
