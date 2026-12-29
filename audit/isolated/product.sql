@@ -130,6 +130,13 @@ begin
  execute 'set local role anon';
  chosen:=public.site_availability(business_slug,employee_slug,service_slug,'2037-01-05')->0;
  assert (chosen->>'site')::uuid=site and chosen->>'time'='10:00';
+ assert public.get_public_booking_catalog(business_slug)#>>'{business,calendar_window}'='true';
+ assert public.calendar_window(business_slug,employee_slug,service_slug,'2037-01-05',false) @> jsonb_build_array(chosen||'{"businessDay":"2037-01-05"}'::jsonb);
+ payload:=public.calendar_window(business_slug,employee_slug,service_slug,left(chosen->>'siteLocal',10)::date,true);
+ assert payload @> jsonb_build_array(chosen||'{"businessDay":"2037-01-05"}'::jsonb);
+ assert not exists(select from jsonb_array_elements(payload) z where left(z->>'siteLocal',10)<>left(chosen->>'siteLocal',10));
+ assert public.calendar_window('nonexistent',employee_slug,service_slug,'2037-01-05',false)='[]'::jsonb;
+ assert public.calendar_window(business_slug,employee_slug,service_slug,'infinity',true)='[]'::jsonb;
  begin perform public.book_at_site(business_slug,employee_slug,service_slug,'2037-01-05','10:00','Test guest','qa@example.invalid',null,null);raise exception 'wrong site';exception when raise_exception then assert sqlerrm='SITE_CHANGED';end;
  chosen:=public.book_at_site(business_slug,employee_slug,service_slug,'2037-01-05','10:00','Test guest','qa@example.invalid',null,site);
  assert chosen->>'booking_id' is not null;

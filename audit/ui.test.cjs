@@ -10,7 +10,7 @@ function setup(url='https://kavelyq.test/?view=booking',sites=false,zone='Europe
  w.scrollTo=()=>{};w.confirm=()=>true;w.fetch=async(url,opts)=>{const body=opts?.body?JSON.parse(opts.body):{},fn=url.split('/').pop();requests.push({fn,body});let result=null;
  if(url.endsWith("/auth/v1/user"))result={id:"11111111-1111-4111-8111-111111111111"};
  if(url.includes("/rest/v1/business_members?"))result=[];
- if(fn==='get_public_booking_catalog')result={business:{name:'Demo',site_booking:sites,timezone:zone},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
+ if(fn==='get_public_booking_catalog')result={business:{name:'Demo',site_booking:sites,calendar_window:sites==="window",timezone:zone},services:[{name:'Classic Cut',public_slug:'classic-cut',price_cents:3600},{name:'Skin Fade',public_slug:'skin-fade',price_cents:4200},{name:'Cut + Beard',public_slug:'cut-beard',price_cents:5200},{name:'Beard Ritual',public_slug:'beard-ritual',price_cents:2800}],staff:[{display_name:'Demo Barber A',public_slug:'demo-barber-a'}]};
  if(fn==='site_availability')result=[{time:'10:00',site:'a',label:'North'},{time:'10:00',site:'b',siteLocal:'2030-01-15 04:00',siteZone:'America/New_York',label:'South <b>One</b>'}];
  if(fn==='booking_rights'&&sites)result={strict:true,withdrawal:true,received:body.p_confirm?'2026-12-26T09:30:00Z':null};
  if(fn==='get_public_availability')result=body.p_date.endsWith('04')?[]:['10:00','15:30','19:00'];
@@ -147,6 +147,25 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   x.qa('.date-strip button')[1].click();old.click();await settle();
   assert.equal(x.q('#sumTime').textContent,'—');
   assert(!old.isConnected);x.w.close();
+ });
+ await test('batch shares the five-day strip and local midnight submits the matching business day',async()=>{
+  const x=setup(undefined,'window');await settle();
+  const prior=x.w.fetch,queries=[];
+  x.w.fetch=async(u,o)=>{
+   if(!u.endsWith('/calendar_window'))return prior(u,o);
+   const p=JSON.parse(o.body);queries.push(p);
+   return {ok:true,text:async()=>JSON.stringify([{businessDay:p.p_local?'2037-01-05':p.p_date,time:'23:30',siteLocal:'2037-01-06 07:30',siteZone:'Asia/Tokyo',site:'east',label:'East',cents:4400}])};
+  };
+  x.q('[data-service]').click();x.q('[data-barber]').click();await settle();
+  const count=queries.length;assert(count>0&&count<=4);
+  x.qa('.date-strip button')[1].click();await settle();assert.equal(queries.length,count);
+  const day=x.q('#siteDate');day.value='2037-01-06';day.dispatchEvent(new x.w.Event('change'));await settle();
+  assert.equal(queries.length,2*count);
+  const slot=x.q('.slot-grid [data-time]');assert.match(slot.textContent,/07:30 Asia/);slot.click();
+  assert.match(x.q('#sumTime').textContent,/2037-01-05.*23:30.*2037-01-06/);
+  x.q('#guestName').value='Audit Guest';x.q('#guestEmail').value='audit@example.invalid';x.q('#bookingPolicyConsent').checked=true;
+  await x.w.confirmLiveBooking();const body=x.requests.find(r=>r.fn==='book_quoted').body;
+  assert.equal(body.p_date,'2037-01-05');assert.equal(body.p_time,'23:30:00');assert.equal(body.p_site,'east');x.w.close();
  });
  await test('two sites retain distinct capacity at the same time and submit the selected site',async()=>{
   const x=setup(undefined,true);await settle();

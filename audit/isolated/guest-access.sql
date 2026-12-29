@@ -25,6 +25,7 @@ declare expected oid[]:=array[
  'public.find_openings(text,text,date)'::regprocedure,
  'public.report_review(uuid)'::regprocedure,
  'public.customer_access(jsonb)'::regprocedure,
+ 'public.calendar_window(text,text,text,date,boolean)'::regprocedure,
  'public.find_nearby(jsonb)'::regprocedure,
  'public.portal_guest(uuid,jsonb)'::regprocedure
 ]::oid[];

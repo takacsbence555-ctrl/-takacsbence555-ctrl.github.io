@@ -1951,23 +1951,58 @@ function slotSummary(){
  const alternate=slot?.siteLocal&&slot.siteZone&&slot.siteZone!==bookingTimeZone;
  return bookingDate+' · '+state.time+(alternate?' '+bookingTimeZone+' · '+slot.siteLocal+' '+slot.siteZone:'')+(slot?.label?' · '+slot.label:'');
 }
+let calendarWindow=false;
+const availabilityCache=new Map();
+function attachSiteDay(){
+ const strip=$('#bookStep3 .date-strip');
+ if(!strip||$('#siteDate'))return;
+ const de=state.guestLang!=='EN';
+ const control=document.createElement('div');
+ control.innerHTML='<label for="siteDate">'+(de?'Datum je Standort (Ortszeit)':'Date in each location’s local time')+'</label> <input type="date" id="siteDate" min="2000-01-01" max="2100-12-31"> <button type="button" class="secondary">'+(de?'Geschäftskalender':'Business calendar')+'</button>';
+ strip.before(control);
+ const input=control.querySelector('input');
+ const refresh=()=>{
+  strip.hidden=!!input.value;
+  strip.style.display=input.value?'none':'';
+  bookingDate=strip.querySelector('button.active')?.dataset.date||viennaISODate();
+  void refreshLiveAvailability();
+ };
+ input.onchange=refresh;
+ control.querySelector('button').onclick=()=>{input.value='';refresh();strip.querySelector('button.active')?.focus();};
+}
+async function windowSlots(staff,service,start,local){
+ const p={p_business_slug:BOOKING_BUSINESS,p_staff_slug:staff,p_service_slug:service,p_date:start,p_local:local};
+ const key=JSON.stringify(p),cached=availabilityCache.get(key);
+ if(cached&&cached.until>Date.now())return cached.slots;
+ const slots=await supabaseRpc('calendar_window',p);
+ if(!Array.isArray(slots)||slots.some(x=>!x.businessDay||!x.time||(local&&x.siteLocal?.slice(0,10)!==start)))throw Error('CALENDAR_RESPONSE');
+ if(availabilityCache.size>=32)availabilityCache.delete(availabilityCache.keys().next().value);
+ if(slots.length)availabilityCache.set(key,{slots,until:Date.now()+5000});
+ return slots;
+}
 async function refreshLiveAvailability(){
   if(!bookingCatalogReady||!state.service||!state.barber)return;
   const sequence=++availabilitySequence, serviceSlug=selectedServiceSlug(), barber=state.barber;
   const buttons=$$(".date-strip button"),grid=$("#booking .slot-grid");if(!grid)return;
-  grid.innerHTML='<span class="muted">Loading available times…</span>';
+  grid.setAttribute("role","status");grid.innerHTML='<span class="muted">Loading available times…</span>';
   state.time="";selectedBookingStaffSlug=null;selectedSiteSlot=null;$("#sumTime").textContent="—";bookRefresh();
   try{
     const staffSlugs=barber==="First available"?Object.values(STAFF_SLUGS):[selectedStaffSlug()];
     // Limit requests per refresh and preserve staff priority regardless of response order.
-    const days=Array.from(buttons,b=>({date:b.dataset.date,staffSlots:[]}));
-    const jobs=days.flatMap(day=>staffSlugs.map((staff,index)=>({day,staff,index})));
+    const localDate=calendarWindow&&$('#siteDate')?.value;
+    const days=localDate?[{date:localDate,staffSlots:[]}]:Array.from(buttons,b=>({date:b.dataset.date,staffSlots:[]}));
+    const jobs=(calendarWindow?days.slice(0,1):days).flatMap(day=>staffSlugs.map((staff,index)=>({day,staff,index})));
     let next=0,failed=false;
     async function worker(){
      while(sequence===availabilitySequence&&!failed&&next<jobs.length){
       const {day,staff,index}=jobs[next++];
       const p={p_business_slug:BOOKING_BUSINESS,p_staff_slug:staff,p_service_slug:serviceSlug,p_date:day.date};
       try{
+       if(calendarWindow){
+        const all=await windowSlots(staff,serviceSlug,days[0].date,!!localDate);
+        for(const target of days)target.staffSlots[index]={staff,slots:localDate?all:all.filter(x=>x.businessDay===target.date)};
+        continue;
+       }
        const slots=!siteBooking?(await supabaseRpc('get_public_availability',p)||[]).map(time=>({time})):await supabaseRpc('site_availability',p);
        day.staffSlots[index]={staff,slots};
       }catch(error){failed=true;throw error;}
@@ -1978,19 +2013,20 @@ async function refreshLiveAvailability(){
     const results=days.map(({date,staffSlots})=>{
       const map={},options=new Map();
       staffSlots.forEach(x=>x.slots.forEach(o=>{
-       const key=o.time+'|'+(o.site||'');
+       const key=(o.businessDay||date)+'|'+o.time+'|'+(o.site||'');
        if(!options.has(key))options.set(key,{...o,staff:x.staff});
        if(!map[o.time])map[o.time]=x.staff;
       }));
-      return {date,map,times:[...options.values()].sort((a,b)=>a.time.localeCompare(b.time))};
+      return {date,map,times:[...options.values()].sort((a,b)=>localDate?a.siteLocal.localeCompare(b.siteLocal):a.time.localeCompare(b.time))};
     });
-    results.forEach((r,i)=>{buttons[i].classList.toggle("has-slots",!!r.times.length);buttons[i].classList.toggle("active",r.date===bookingDate)});
-    const chosen=results.find(r=>r.date===bookingDate);slotStaffMap=chosen?.map||{};
+    if(!localDate)results.forEach((r,i)=>{buttons[i].classList.toggle("has-slots",!!r.times.length);buttons[i].classList.toggle("active",r.date===bookingDate)});
+    const chosen=localDate?results[0]:results.find(r=>r.date===bookingDate);slotStaffMap=chosen?.map||{};
     if(!chosen?.times.length){grid.innerHTML='<span class="muted">No available times on this day. Choose another date.</span>';return;}
-    grid.innerHTML=chosen.times.map((o,i)=>'<button data-time="'+escLive(o.time)+'" data-option="'+i+'">'+escLive(o.time)+(o.siteLocal&&o.siteZone!==bookingTimeZone?' · '+escLive(o.siteLocal+' '+o.siteZone):'')+(o.label?' · '+escLive(o.label):'')+(Number.isInteger(o.cents)?' · '+escLive(money(o.cents/100)):'')+'</button>').join("");
+    grid.innerHTML=chosen.times.map((o,i)=>'<button data-time="'+escLive(o.time)+'" data-option="'+i+'">'+(localDate?escLive(o.siteLocal+' '+o.siteZone):escLive(o.time)+(o.siteLocal&&o.siteZone!==bookingTimeZone?' · '+escLive(o.siteLocal+' '+o.siteZone):''))+(o.label?' · '+escLive(o.label):'')+(Number.isInteger(o.cents)?' · '+escLive(money(o.cents/100)):'')+'</button>').join("");
     $$("[data-time]",grid).forEach(b=>b.onclick=()=>{
-      if(sequence!==availabilitySequence||!b.isConnected||chosen.date!==bookingDate)return;
+      if(sequence!==availabilitySequence||!b.isConnected||chosen.date!==(localDate||bookingDate))return;
       state.time=b.dataset.time;selectedSiteSlot=chosen.times[Number(b.dataset.option)];
+      if(localDate)bookingDate=selectedSiteSlot.businessDay;
       if(Number.isInteger(selectedSiteSlot?.cents)){state.price=selectedSiteSlot.cents/100;$('#sumPrice').textContent=money(state.price);}
       if(barber==="First available"){selectedBookingStaffSlug=selectedSiteSlot?.staff||slotStaffMap[state.time]||null;const name=Object.keys(STAFF_SLUGS).find(k=>STAFF_SLUGS[k]===selectedBookingStaffSlug);$("#sumBarber").textContent=name?("First available · "+name):"First available";}else selectedBookingStaffSlug=selectedStaffSlug();
       $("#sumTime").textContent=slotSummary();
@@ -2000,6 +2036,7 @@ async function refreshLiveAvailability(){
 }
 async function createLiveBooking(guestName,guestPhone,guestEmail){
   if(!bookingCatalogReady||!selectedServiceSlug()||!selectedBookingStaffSlug)throw new Error("SELECTION_EXPIRED");
+  availabilityCache.clear();
   const quoted=siteBooking&&Number.isInteger(selectedSiteSlot?.cents);
   return await supabaseRpc(!siteBooking?"create_public_booking_local_v2":quoted?"book_quoted":"book_at_site",{...(quoted?{p_cents:selectedSiteSlot.cents}:{}),...(!siteBooking?{}:{p_site:selectedSiteSlot?.site||null}),p_business_slug:BOOKING_BUSINESS,p_staff_slug:(selectedBookingStaffSlug||selectedStaffSlug()),p_service_slug:selectedServiceSlug(),p_date:bookingDate,p_time:state.time+":00",p_display_name:guestName,p_email:guestEmail||null,p_phone:guestPhone});
 }
@@ -2569,7 +2606,7 @@ async function loadBookingCatalog(){
  try{
   const c=await supabaseRpc('get_public_booking_catalog',{p_business_slug:BOOKING_BUSINESS});
   if(!c || !c.business || !Array.isArray(c.services) || !Array.isArray(c.staff))throw new Error("CATALOG_UNAVAILABLE");
-  siteBooking=c.business.site_booking===true;renderBookingLegalLinks(c.business);
+  siteBooking=c.business.site_booking===true;calendarWindow=siteBooking&&c.business.calendar_window===true;if(calendarWindow)attachSiteDay();renderBookingLegalLinks(c.business);
   bookingCatalogReady=true;bookingBusinessType=c.business.business_type||"barber";bookingIsDemo=!!c.business.is_demo||BOOKING_BUSINESS==="demo-studio";supabaseRpc('get_public_branding',{p_business_slug:BOOKING_BUSINESS}).then(c=>{if(c)applyBookingBranding(c)}).catch(()=>{});
   bookingCurrency=c.business.currency||'EUR';bookingCancellationPolicy='Cancellation window: '+(c.business.cancellation_window_hours??24)+' hours. '+(c.business.no_show_policy||'Contact the business for its policy.');bookingTimeZone=c.business?.timezone||"Europe/Vienna";if(bookingDate<viennaISODate())bookingDate=viennaISODate();
   $$(".date-strip button").forEach((b,i)=>displayBookingDay(b,viennaISODate(i),state.guestLang==='EN'?'en-GB':'de-AT'));

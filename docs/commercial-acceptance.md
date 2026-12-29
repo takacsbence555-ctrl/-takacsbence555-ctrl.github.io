@@ -104,3 +104,6 @@ North-up distance diagram for up to ten visible results. No tile service or geoc
 Check UTC+14 labels against the ISO business date and preserve both clocks in the selected slot summary. First-available prioritizes catalog order. Up to four in-flight availability calls per refresh. Independent site-day navigation, overnight shifts and notification clocks are still open.
 
 Run node --test audit/priority.test.cjs for the local multilingual screening corpus. Sixteen rejected questions, four normal questions reaching mocked authentication and eight unsafe completions falling back to rules. Includes EN, DE, HU, FR, ES and IT input cases. No external inference, no statistical claim about prompt injection resistance or model quality. Consequential actions still require separate approval.
+
+## Step 20 · location calendar
+Verify a site-local day across midnight preserves original staff, quote, site, business date and time at submission. One public request per employee for five business days, up to four workers. Cache hits are advisory. Booking still rechecks availability. Measure database cost separately, as the batch still computes up to five daily schedules. Group bookings and rescheduling require independent local-day acceptance.
