@@ -16,3 +16,9 @@ Run node audit/salon-costs.cjs offline. Budget today is EUR 0. No subscription, 
 - [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) 1500 Neurons per salon per month spread evenly, daily shared allowance 10000 and USD 0.011 per extra thousand. Assumes paid Workers access if needed. Includes the [Workers minimum](https://developers.cloudflare.com/workers/platform/pricing/) of USD 5 monthly when that plan is needed. No external actions. Local fallback only at zero budget.
 - [Healthchecks](https://healthchecks.io/pricing/) Business 20 monthly for shared scheduled jobs. [R2](https://developers.cloudflare.com/r2/pricing/) seven full encrypted DB copies, rounded up GB, 10 GB included, prospective rate 0.0185. Excludes media copies, extra API operations, restore bandwidth and cross-provider export traffic.
 - Excludes payment fees, SMS, VAT, support, legal work, HA replicas, fiscal hardware, burst overages and transactional email compliance tooling. Reprice after measuring p95, real usage, regional requirements and authentication volume. No tier is a capacity guarantee.
+
+## 29 December sensitivity exercise
+
+Call portfolio(n,compute,{eurPerUsd:1,reserve:.25}) from audit/salon-costs.cjs using the five scenarios. A synthetic conversion factor of one and 25% contingency give monthly EUR equivalents of 56.77, 78.03, 180.17, 294.06 and 1105.21 respectively. This is neither a live exchange rate nor a vendor quote. At one GB per salon the last hosting estimate remains unknown. 
+
+Four staff, 120 five-day views per salon each month, no cache hits. First-load client RPC volume changes from 2400 to 480 per salon for full-window navigation, but database day evaluations stay at 2400. A single day can become five evaluations. At a hypothetical 25% hit rate the volume becomes 360 calls and 1800 day evaluations. Measure real traces before adjusting prices or the edge limit. These counts do not reduce the hosting assumptions above.

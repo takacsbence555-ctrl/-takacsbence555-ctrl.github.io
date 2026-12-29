@@ -278,7 +278,11 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   f.elements.day.value='2030-01-02';f.requestSubmit();await settle();await settle();
   assert.equal(peak,2);assert.equal(total,5);assert(!out.querySelector('img'));
   assert.match(out.textContent,/11:00 · <img>[\s\S]*Unavailable[\s\S]*No openings/);
+  f.elements.only.click();assert.match(out.textContent,/3 of 5.*1 unavailable/);
+  assert.equal(x.qa('form[data-profile]').filter(v=>v.closest('article').hidden).length,2);
+  assert.equal(total,5);
   f.requestSubmit();f.elements.day.value='2030-01-03';f.elements.day.dispatchEvent(new x.w.Event('input',{bubbles:true}));await settle();
+  assert(x.qa('form[data-profile]').every(v=>!v.closest('article').hidden));
   assert.equal(out.textContent,'');assert.equal(total,7);x.w.close();
  });
  await test('directory search escapes salon and review fields, keeps the slug in one parameter',async()=>{
@@ -374,6 +378,27 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   x.w.dispatchEvent(new x.w.Event('pagehide'));
   assert(!x.q('#historyRows').textContent);
   assert.deepEqual(calls.slice(-2),['history','logout']);x.w.close();
+ });
+ await test('private wallet works without visits and closes on hide, delayed open or stale reply',async()=>{
+  const x=setup();await settle();
+  const calls=[],credits=[{kind:'gift',balance:1234,expires:'2037-01-02'},{kind:'<img>',balance:2,expires:'2038-01-02'}];
+  let release;
+  x.w.fetch=async(u,o)=>{
+   const p=JSON.parse(o.body).p;calls.push(p.op);
+   if(p.key==='delay'&&p.op==='history')await new Promise(r=>{release=r;});
+   return {ok:true,text:async()=>JSON.stringify(p.op==='history'?{rows:[],credits}:true)};
+  };
+  await x.w.customerHistory('a');
+  const box=x.q('#historyRows');
+  assert.match(box.textContent,/gift/);assert.match(box.textContent,/2037-01-02/);assert(!box.querySelector('img'));
+  Object.defineProperty(x.w.document,'hidden',{value:true,configurable:true});
+  x.w.document.dispatchEvent(new x.w.Event('visibilitychange'));
+  assert.equal(box.textContent,'');assert.deepEqual(calls,['history','logout']);
+  Object.defineProperty(x.w.document,'hidden',{value:false,configurable:true});
+  await x.w.customerHistory('b',Date.now()-601000);
+  assert.deepEqual(calls,['history','logout','logout']);
+  const waiting=x.w.customerHistory('delay');await settle();x.w.closeDrawer();release();await waiting;
+  assert.equal(x.q('#historyRows').textContent,'');assert.deepEqual(calls.slice(-2),['history','logout']);x.w.close();
  });
  await test('guest balance pass is cleared, failure permits retry, appeals never submit a pass',async()=>{
   const x=setup(undefined,true);await settle();

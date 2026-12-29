@@ -2851,29 +2851,50 @@ async function renderOperations(host,kind,items,active,reload){
 function withdrawalText(r){
  return ['Eingangsbestätigung / Withdrawal receipt','Hiermit widerrufe ich den Vertrag. / I withdraw from the contract.', 'Name: '+r.name,'Vertrag / Contract: '+r.booking,'Bestätigung an / Send receipt to: '+r.email,'Eingang / Received: '+r.received].join('\n');
 }
-async function customerHistory(key){
- openDrawer('<h2>My appointments</h2><p>Private session · ten minutes. Gift amounts use cents. A request requires salon approval.</p><button class="secondary" id="endHistory">Sign out</button><p role="status" id="historyState"></p><section id="historyRows"></section>');
- const revision=drawerRevision,box=$('#historyRows'),status=$('#historyState'),current=()=>revision===drawerRevision&&!!key;
+async function customerHistory(key,started=Date.now()){
+ openDrawer('<h2>My appointments</h2><p>Private session · up to ten minutes. Switching away signs you out. Gift amounts use cents. A request requires salon approval.</p><button class="secondary" id="endHistory">Sign out</button><p role="status" id="historyState"></p><section id="historyRows"></section>');
+ const revision=drawerRevision,box=$('#historyRows'),status=$('#historyState');
+ const expires=started+600000;
+ const current=()=>{
+  if(!key||revision!==drawerRevision)return false;
+  if(Date.now()>=expires||document.hidden){end();return false;}
+  return true;
+ };
  const call=p=>supabaseRpc('customer_access',{p:{...p,key}});
  const end=()=>{
   if(!key)return;
   void call({op:'logout'}).catch(()=>{});
   window.removeEventListener('pagehide',end);
+  document.removeEventListener('visibilitychange',current);
   key=null;box.replaceChildren();status.textContent='Session closed.';clearTimeout(timer);
   if(revision===drawerRevision)closeDrawer();
  };
- const timer=setTimeout(end,600000);
+ const timer=setTimeout(end,Math.max(0,expires-Date.now()));
+ document.addEventListener('visibilitychange',current);
  window.addEventListener('pagehide',end,{once:true});
  $('#endHistory').onclick=end;
  box.endSession=end;
+ $('#endHistory').focus();
  let historyPage=0;
  async function page(cursor={}){
+  if(!current())return;
   const request=++historyPage;
   status.textContent='Loading…';
   try{
    const {rows,credits}=await call({op:'history',...cursor});
    if(!current()||request!==historyPage)return;
    box.replaceChildren();status.textContent=rows.length?'':'No appointments.';
+   const wallet=document.createElement('section'),title=document.createElement('h3');
+   title.textContent='Active benefits';wallet.append(title);
+   const summary=document.createElement('p');
+   summary.textContent=credits.length?'Up to 100 active balances, earliest expiry first.':'No active benefits.';
+   wallet.append(summary);
+   for(const credit of credits){
+    const entry=document.createElement('p');
+    entry.textContent=credit.kind+' · '+(credit.kind==='gift'?credit.balance+' cents':credit.balance)+' · '+credit.expires;
+    wallet.append(entry);
+   }
+   box.append(wallet);
    for(const row of rows.slice(0,20)){
     const article=document.createElement('article');
     const date=new Date(row.starts_at).toLocaleString('en-GB',{timeZone:row.zone});
@@ -2918,9 +2939,9 @@ function benefitPortal(parent,token,completed){
   form.setAttribute('aria-busy','true');status.textContent='Checking…';form.reset();
   try{
    if(op==='open'){
-    const revision=drawerRevision,key=await supabaseRpc('customer_access',{p:{op,token,code}});
+    const revision=drawerRevision,started=Date.now(),key=await supabaseRpc('customer_access',{p:{op,token,code}});
     if(typeof key!=='string'||!key)throw Error();
-    if(revision===drawerRevision&&form.isConnected)await customerHistory(key);
+    if(revision===drawerRevision&&form.isConnected)await customerHistory(key,started);
     else void supabaseRpc('customer_access',{p:{op:'logout',key}}).catch(()=>{});
     return;
    }
@@ -3369,7 +3390,17 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
   if(button.disabled)return;
   let stale=false;
   const current=()=>!stale&&form.isConnected&&drawerRevision===searchRevision&&form.elements.day.value===day;
-  const summary=Array(jobs.length);
+  const summary=Array(jobs.length),open=new Set(),only=form.elements.only;
+  const cards=Array.from(results.querySelectorAll('article'));
+  const showAll=()=>cards.forEach(card=>{card.hidden=false;});
+  showAll();only.disabled=true;
+  const display=()=>{
+   if(!current())return;
+   const filter=only.checked;
+   cards.forEach(card=>{card.hidden=filter&&!open.has(card);});
+   status.textContent=(filter?open.size+' of '+cards.length+' profiles on this page with openings returned. Map pins still show all profiles. '+(summary.filter(v=>v.endsWith(' · Unavailable')).length)+' unavailable.\n':'')+
+    summary.filter((v,i)=>!filter||open.has(jobs[i].closest('article'))).join('\n');
+  };
   button.disabled=true;status.textContent='Checking…';
   let cursor=0;
   async function worker(){
@@ -3378,14 +3409,19 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
     const label=salon.name+' · '+service.selectedOptions[0].textContent;
     try{
      const slots=await supabaseRpc('find_openings',{p_slug:salon.public_slug,p_day:day,p_service:service.value});
+     if(!Array.isArray(slots))throw Error();
+     if(slots.length)open.add(job.closest('article'));
      summary[n]=label+' · '+(slots.length?salon.timezone+' · '+slots[0].slot+' · '+slots[0].professional:'No openings');
     }catch{summary[n]=label+' · Unavailable';}
    }
   }
-  results.oninput=()=>{stale=true;status.textContent='';};
+  results.oninput=e=>{
+   if(e.target===only){display();return;}
+   stale=true;status.textContent='';only.disabled=true;only.checked=false;showAll();
+  };
   try{
    await Promise.all([worker(),worker()]);
-   if(current()&&!stale)status.textContent=summary.join('\n');
+   if(current()){only.disabled=false;display();}
   }finally{button.disabled=false;}
  }
  async function renderPage(page){
@@ -3396,7 +3432,7 @@ if(!stopKey&&new URLSearchParams(location.search).get('view')==='directory'&&!wi
    pageIndex=page;
    const safe=escLive;
    const rating=s=>s.reviews.length?(s.reviews.reduce((n,r)=>n+Number(r.stars),0)/s.reviews.length).toFixed(1):'–';
-   const compare=rows.filter(s=>s.services?.length).length>1?'<form id="compareTimes"><label>Compare selected services on this page · each salon’s local business day<input type="date" name="day" required></label><button class="secondary">Compare first openings</button><output></output></form>':'';
+   const compare=rows.filter(s=>s.services?.length).length>1?'<form id="compareTimes"><label>Compare selected services on this page · each salon’s local business day<input type="date" name="day" required></label><button class="secondary">Compare first openings</button><label><input type="checkbox" name="only" disabled>Show only profiles with openings on this page</label><output></output></form>':'';
    results.oninput=null;
    results.innerHTML=pinMap(rows)+compare+(truncated?'<p>Only the first 100 profiles checked. Narrow your search.</p>':'')+(rows.map((s,i)=>{
     const coords=pinned(s);

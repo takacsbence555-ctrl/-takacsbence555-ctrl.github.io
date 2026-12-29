@@ -4226,3 +4226,5 @@ button {
 #results .pinMap summary{cursor:pointer;padding:14px 0}
 #compareTimes output{display:block;white-space:pre-line;overflow-wrap:anywhere;line-height:1.75}
 #salonSearch input[name=sharePin]{width:22px;vertical-align:middle}
+
+#results article[hidden]{display:none}
