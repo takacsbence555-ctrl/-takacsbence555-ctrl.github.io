@@ -81,6 +81,17 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
 
  await test('logout cannot be undone by an in-flight refresh response',async()=>{const x=setup();await settle();x.w.__auditOwner();x.w.sessionStorage.setItem('kavelyq-owner-refresh','old-refresh');let respond;x.w.fetch=async(u)=>{if(u.includes('/auth/v1/token'))return new Promise(r=>respond=r);return {ok:true,status:204,text:async()=>''}};const pending=x.w.refreshOwnerSession();x.w.ownerSignOut();respond({ok:true,status:200,text:async()=>JSON.stringify({access_token:'late-access',refresh_token:'late-refresh'})});assert.equal(await pending,false);assert.equal(x.w.sessionStorage.getItem('kavelyq-owner-token'),null);assert.equal(x.w.sessionStorage.getItem('kavelyq-owner-refresh'),null);assert(x.q('#ownerAppShell').classList.contains('hidden'));x.dom.window.close()});
 
+ await test('operator treats decisions as text and sign-out discards wallet downloads and snapshots',async()=>{
+  const x=setup();await settle();x.w.__auditOwner();
+  const marker='<img src=x>';
+  x.w.fetch=async()=>({ok:true,status:200,text:async()=>JSON.stringify({signals:{customers:marker},decisions:[{kind:marker,reason:marker,status:marker}]})});
+  assert(await x.w.loadLiveOperator());
+  x.w.openDrawer(x.w.liveOperatorBanner()+'<a download="test.csv">Private report</a>');
+  assert(!x.q('#drawerContent img'));assert(x.q('#drawerContent').textContent.includes(marker));
+  x.w.ownerSignOut();await settle();
+  assert.equal(x.q('#drawerContent').textContent,'');assert.equal(x.w.liveOperatorBanner(),'');
+  x.w.close();
+ });
  await test('logout rejects stale owner RPC responses and clears rendered customer data',async()=>{const x=setup();await settle();x.w.__auditOwner();x.q('#moduleContent').textContent='Private QA customer';let respond;x.w.fetch=async(u)=>u.includes('/rest/')?new Promise(r=>respond=r):{ok:true,status:204};const pending=x.w.ownerRpc('owner_dashboard');x.w.ownerSignOut();respond({ok:true,status:200,text:async()=>JSON.stringify({business:{name:'Late tenant'}})});await assert.rejects(pending,/SESSION_CHANGED/);assert.equal(x.q('#moduleContent').textContent,'');assert(x.q('#ownerAppShell').classList.contains('hidden'));x.dom.window.close()});
  await test('failed refresh removes tokens and closes owner forms',async()=>{const x=setup();await settle();x.w.__auditOwner();x.w.sessionStorage.setItem('kavelyq-owner-refresh','expired-refresh');x.w.sessionStorage.setItem('kavelyq-owner-token','expired-access');x.w.openBusinessSetup();x.w.fetch=async()=>({ok:false,status:400,text:async()=>'{"error":"invalid_grant"}'});assert.equal(await x.w.refreshOwnerSession(),false);assert.equal(x.w.sessionStorage.getItem('kavelyq-owner-refresh'),null);assert.equal(x.w.sessionStorage.getItem('kavelyq-owner-token'),null);assert(!x.q('#setupCreate'));assert(x.q('#ownerAuthStatus').textContent.includes('Session expired'));x.dom.window.close()});
  await test('concurrent expired requests share one token refresh',async()=>{const x=setup();await settle();x.w.__auditOwner();x.w.sessionStorage.setItem('kavelyq-owner-refresh','refresh');let count=0;x.w.fetch=async()=>{count++;await settle();return {ok:true,status:200,text:async()=>'{"access_token":"renewed","refresh_token":"rotated"}'}};assert.deepEqual(await Promise.all([x.w.refreshOwnerSession(),x.w.refreshOwnerSession(),x.w.refreshOwnerSession()]),[true,true,true]);assert.equal(count,1);assert.equal(x.w.sessionStorage.getItem('kavelyq-owner-refresh'),'rotated');x.dom.window.close()});
@@ -417,6 +428,30 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
    assert.match(panel.querySelector('p').textContent,({balances:/Not confirmed/,unsubscribe:/Marketing stopped.*45/,appeal:/Appeal submitted/})[name]);
   }
   assert.deepEqual(calls[2],{op:'appeal'});x.w.close();
+ });
+ await test('backgrounding clears a private code, rejects a late balance and revokes late history access',async()=>{
+  const x=setup();await settle();
+  x.w.openDrawer('<section id="privateFixture"></section>');
+  const panel=x.q('#privateFixture'),calls=[];
+  x.w.benefitPortal(panel,'example',false);
+  let reply;
+  x.w.fetch=async(u,o)=>{
+   const p=JSON.parse(o.body).p;calls.push(p.op);
+   if(p.op!=='logout')await new Promise(r=>{reply=r;});
+   return {ok:true,text:async()=>JSON.stringify(p.op==='open'?'late':[{kind:'points',balance:54}])};
+  };
+  const form=panel.querySelector('form');
+  for(const name of ['balances','open']){
+   form.elements.code.value='a'.repeat(36);
+   form.requestSubmit(form.querySelector('[value='+name+']'));
+   form.elements.code.value='b'.repeat(36);
+   x.w.dispatchEvent(new x.w.Event('pagehide'));
+   assert.equal(form.elements.code.value,'');reply();await settle();
+   assert.equal(panel.querySelector('p').textContent,'');
+  }
+  assert.deepEqual(calls,['balances','open','logout']);
+  form.elements.code.value='c'.repeat(36);x.w.closeDrawer();
+  assert.equal(form.elements.code.value,'');x.w.close();
  });
  await test('guest visit builder retains ordered service and employee choices and quoted prices',async()=>{
   const x=setup(undefined,true);await settle();

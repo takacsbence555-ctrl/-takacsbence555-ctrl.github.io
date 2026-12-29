@@ -165,6 +165,30 @@ function testSaleWindow(rows){
  }
  return {remaining,groups};
 }
+function planningReview(f,format){
+ const weeks=f?.history;
+ const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=Math.floor(Number.MAX_SAFE_INTEGER/32);
+ const minutes=n=>Number.isFinite(n)&&n>=0&&n<=Number.MAX_SAFE_INTEGER;
+ if(!Array.isArray(weeks)||weeks.length!==8||!Array.from(weeks).every(valid)||!valid(f.next30)||
+    !minutes(f.scheduled_minutes)||!minutes(f.reserved_minutes))return '<p>Planning unavailable. Check weekly values and shifts.</p>';
+ const sum=i=>weeks.slice(i,i+4).reduce((a,b)=>a+b,0);
+ const recent=sum(0),previous=sum(4);
+ const amount=c=>escLive(format(c));
+ // Four historical one-week forecasts. At each origin, use only the preceding four weeks.
+ const errors=weeks.slice(0,4).map((actual,i)=>Math.abs(actual-Math.round(sum(i+1)/4)));
+ const mae=Math.round(errors.reduce((a,b)=>a+b,0)/4);
+ const evidence=weeks.filter(n=>n>0).length>=4;
+ const assigned=f.scheduled_minutes,reserved=f.reserved_minutes;
+ const direction=recent===previous?'unchanged':recent>previous?'up':'down';
+ const next=!assigned?'Enter shifts before reviewing capacity.':
+   reserved>=assigned?'Check overlapping commitments and shift coverage before offering more slots.':
+   recent<previous?'Review service mix and unfilled shifts before preparing a rebooking draft.':
+   'Review open shifts and waitlist matches before adding hours.';
+ return '<p>Completed last 28 days '+amount(recent)+' · Previous '+amount(previous)+' · '+direction+' by '+amount(Math.abs(recent-previous))+'</p>'+
+  (evidence?'<p>Weighted next four weeks '+amount(Math.round((2*recent+previous)/3))+' · recent four weeks count twice. Four historical weekly checks using preceding four-week means had an average absolute error of '+amount(mae)+'. This checks a weekly baseline, not the four-week estimate.</p>':'<p>Fewer than four weeks with positive completed value. Estimate withheld.</p>')+
+  '<p>Next 30 days · booked '+amount(f.next30)+' · '+Math.round(reserved/60)+' reserved hours and '+Math.round(assigned/60)+' assigned shift hours. '+next+'</p>'+
+  '<p>Shift totals can overlap and omit unassigned hours. These figures do not establish availability, profit or annual seasonality. No action taken.</p>';
+}
 async function openDesk(){
  const [view,title]=deskLinks[state.module],epoch=ownerSessionEpoch,business=ownerDashboardData.business.id;
  openDrawer('<h2>'+title+'</h2><p role="status" id="deskMessage"></p><div id="salonDesk"></div>');
@@ -307,8 +331,7 @@ async function openDesk(){
     html+=o.replies.map(t=>form('reply',record(t.id)+'<p>'+(t.flagged?'Reported · ':'')+escape(d.ratings.find(x=>x.id===t.id)?.text||'')+'</p><label>Reply for moderation<textarea name="reply" maxlength="500">'+escape(t.reply||'')+'</textarea></label>','Submit for moderation')).join('');
    }
    if(view==='advisor'||state.module==='impact'){
-    const f=o.forecast,history=f.history.map(Number),recent=history.slice(0,4).reduce((a,b)=>a+b,0),previous=history.slice(4).reduce((a,b)=>a+b,0);
-    html+='<h3>Planning estimates</h3><p>Completed last 28 days '+escape(fmt(recent))+' · Previous '+escape(fmt(previous))+' · Weighted next four weeks '+escape(fmt(Math.round((2*recent+previous)/3)))+'</p><p>Next 30 days · booked '+escape(fmt(f.next30))+' · '+Math.round(f.reserved_minutes/60)+' reserved hours and '+Math.round(f.scheduled_minutes/60)+' assigned shift hours. Not a profit forecast.</p>'+
+    html+='<h3>Planning estimates</h3>'+planningReview(o.forecast,fmt)+
     '<h3>Rebooking decision</h3><p>Execution creates a campaign draft only. A second approval is required in Grow. Reversal is available until processing.</p>'+
     form('propose',num('cost','Budget in cents'),'Prepare decision')+
     o.proposals.map(r=>{
@@ -1459,8 +1482,13 @@ function renderModule(id) {
   $("#moduleContent").innerHTML = '<p class="demo-chip" role="status">ILLUSTRATIVE DEMO · Sample metrics and simulated actions. Live data is explicitly labelled below.</p>'+modules[id]();
   if (!ownerDemoMode && ownerDashboardData && ["home","calendar","customers"].includes(id)) { $("#moduleContent").insertAdjacentHTML("afterbegin",liveSubscriptionPanel()+liveOnboardingPanel()+liveMetricsPanel()+liveOwnerPanel()+(id==="customers"||id==="home"?liveCrmPanel():"")); bindOnboarding(); bindLiveCrm(); }
   if (!ownerDemoMode && ownerAccessToken && id==="settings") { if(ownerBusinessSettings) $("#moduleContent").insertAdjacentHTML("afterbegin",liveSettingsPanel()); if(ownerSetup) $("#moduleContent").insertAdjacentHTML("afterbegin",liveSetupPanel()); }
-  if (!ownerDemoMode && ownerAccessToken && id==="operator") { loadLiveOperator().then(()=>{ if(state.module==="operator" && liveOperatorSnapshot) $("#moduleContent").insertAdjacentHTML("afterbegin",liveOperatorBanner()); }); }
-  if (!ownerDemoMode && ownerAccessToken && ["impact","decisions"].includes(id)) { loadLiveOperator().then(()=>{ if(["impact","decisions"].includes(state.module) && liveOperatorSnapshot) $("#moduleContent").insertAdjacentHTML("afterbegin",liveOperatorBanner()); }); }
+  if(!ownerDemoMode&&ownerAccessToken&&['operator','impact','decisions'].includes(id)){
+   const epoch=ownerSessionEpoch;
+   loadLiveOperator().then(snapshot=>{
+    if(snapshot&&snapshot===liveOperatorSnapshot&&epoch===ownerSessionEpoch&&id===state.module)
+     $("#moduleContent").insertAdjacentHTML("afterbegin",liveOperatorBanner());
+   });
+  }
   if (state.guestBooking && ["calendar","customers","money","impact","decisions"].includes(id)) {
     const b = state.guestBooking;
     const synced = document.createElement("section");
@@ -1597,6 +1625,7 @@ let drawerRevision = 0;
 function openDrawer(h) {
   clearTimeout($('#salonDesk')?.processTimer);
   drawerRevision++;
+  clearPrivateBalances();
   $('#historyRows')?.endSession?.();
   drawerReturnFocus=document.activeElement;
   $("#drawerContent").innerHTML = h;
@@ -1609,6 +1638,7 @@ function openDrawer(h) {
 function closeDrawer() {
   clearTimeout($('#salonDesk')?.processTimer);
   drawerRevision++;
+  clearPrivateBalances();
   $('#historyRows')?.endSession?.();
   $("#drawer").classList.add("hidden");
   $("#overlay").classList.add("hidden");
@@ -1623,16 +1653,22 @@ function appointment() {
     '<span class="drawer-kicker">BOOKING · TODAY 16:15</span><h2>Demo Customer</h2><p class="muted">Skin Fade + Beard · Demo Barber A · 60 min</p><div class="drawer-section"><div class="detail-grid"><div><small>STATUS</small><b>✓ Confirmed</b></div><div><small>PAYMENT</small><b>€52 on site</b></div><div><small>RISK</small><b>Low · 4%</b></div><div><small>CYCLE</small><b>Day 25 · on schedule</b></div></div></div><div class="drawer-section"><h3>✦ Cut Memory</h3><p>0 → 1.5 low–mid fade · 5 cm textured top · 6 mm beard · Matte Clay · keep natural crown.</p></div><div class="drawer-section"><h3>Customer history</h3><p>12 visits · €624 spend · 0 no-shows · 4.9 ★ average review</p></div><div class="drawer-actions"><button class="confirm" data-action="open-checkout">Open checkout</button><button data-action="message-client">Message</button><button data-action="reschedule">Reschedule</button><button class="danger" data-action="cancel-booking">Cancel</button></div>',
   );
 }
-let liveOperatorSnapshot=null;
+let liveOperatorSnapshot=null,operatorRead=0;
 async function loadLiveOperator(){
  if(ownerDemoMode||!ownerAccessToken)return null;
- try{liveOperatorSnapshot=await ownerRpc("owner_operator_snapshot",{});return liveOperatorSnapshot}catch(e){console.error("Operator snapshot",e);return null}
+ const generation=++operatorRead,epoch=ownerSessionEpoch,business=ownerDashboardData?.business?.id;
+ liveOperatorSnapshot=null;
+ try{
+  const snapshot=await ownerRpc("owner_operator_snapshot",{});
+  if(!business||epoch!==ownerSessionEpoch||generation!==operatorRead||ownerDashboardData?.business?.id!==business)return null;
+  liveOperatorSnapshot=snapshot;return snapshot;
+ }catch{return null;}
 }
 function liveOperatorBanner(){
  if(ownerDemoMode||!liveOperatorSnapshot)return "";
  const s=liveOperatorSnapshot.signals||{},d=(liveOperatorSnapshot.decisions||[])[0];
- return '<section class="synced-booking"><div><span>AI OPERATOR · LIVE BUSINESS SIGNALS</span><h3>'+s.cancelled_future+' cancelled future slots · '+s.upcoming_7d+' upcoming bookings</h3><p>Booked revenue in current month: €'+((s.booked_revenue_cents||0)/100).toFixed(0)+' · '+s.customers+' customers</p></div><b>LIVE</b></section>'+
- (d?'<section class="guest-audit-trail"><div class="panel-head"><h2>Latest live decision</h2><span class="demo-chip">'+String(d.status).toUpperCase()+'</span></div><div class="guest-event"><b>'+d.kind+'</b><span>'+d.reason+'</span><strong>Expected €'+((d.expected_impact_cents||0)/100).toFixed(0)+'</strong></div></section>':'');
+ return '<section class="synced-booking"><div><span>AI OPERATOR · LIVE BUSINESS SIGNALS</span><h3>'+escLive(s.cancelled_future)+' cancelled future slots · '+escLive(s.upcoming_7d)+' upcoming bookings</h3><p>Booked revenue in current month: €'+((s.booked_revenue_cents||0)/100).toFixed(0)+' · '+escLive(s.customers)+' customers</p></div><b>LIVE</b></section>'+
+ (d?'<section class="guest-audit-trail"><div class="panel-head"><h2>Latest live decision</h2><span class="demo-chip">'+escLive(String(d.status).toUpperCase())+'</span></div><div class="guest-event"><b>'+escLive(d.kind)+'</b><span>'+escLive(d.reason)+'</span><strong>Expected €'+((d.expected_impact_cents||0)/100).toFixed(0)+'</strong></div></section>':'');
 }
 async function runLiveOperator(){
  const epoch=ownerSessionEpoch;let executed=false;
@@ -2099,11 +2135,11 @@ let ownerAccessToken=null, ownerDashboardData=null, ownerMetrics=null, ownerCrm=
 function ownerAuthHeaders(){return {"apikey":SUPABASE_KEY,"Authorization":"Bearer "+ownerAccessToken,"Content-Type":"application/json"}}
 let ownerSessionEpoch=0,ownerAuthCallbackError='';
 function clearOwnerSession(){
- ownerSessionEpoch++;ownerAccessToken=null;ownerPending.clear();ownerRefreshPending=null;
+ ownerSessionEpoch++;operatorRead++;liveOperatorSnapshot=null;ownerAccessToken=null;ownerPending.clear();ownerRefreshPending=null;
  ['kavelyq-owner-token','operator-owner-token','kavelyq-owner-refresh','kavelyq-owner-demo'].forEach(k=>sessionStorage.removeItem(k));
  ownerDashboardData=null;ownerMetrics=null;ownerCrm=[];ownerRebooking=[];ownerOnboarding=null;ownerSubscription=null;ownerBusinessSettings=null;ownerSetup=null;ownerIndustryProfile=null;ownerDemoMode=false;
  liveCalendarSequence++;liveCalendarCache={key:null,rows:[],error:null};livePerformanceCache={key:null,data:null,error:false};
- document.querySelectorAll('#staffSchedule,.live-booking-modal').forEach(n=>n.remove());closeDrawer();const content=$('#moduleContent');if(content)content.replaceChildren();
+ document.querySelectorAll('#staffSchedule,.live-booking-modal').forEach(n=>n.remove());closeDrawer();$('#drawerContent')?.replaceChildren();const content=$('#moduleContent');if(content)content.replaceChildren();
 }
 function expireOwnerSession(message){clearOwnerSession();showOwnerGate(message);}
 function parseAuthHash(){
@@ -2928,26 +2964,42 @@ async function customerHistory(key,started=Date.now()){
  }
  await page();
 }
+function clearPrivateBalances(){
+ document.querySelectorAll('form[data-private-balances]').forEach(form=>form.clearBalances?.());
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearPrivateBalances();});
+window.addEventListener('pagehide',clearPrivateBalances);
 function benefitPortal(parent,token,completed){
  const form=document.createElement('form');
  form.innerHTML='<label>Private code from your salon<input required autocomplete="off" name="code" maxlength="36" minlength="36"></label><button class="secondary" value="balances">View balances</button><button class="secondary" value="open">History and redemption requests</button><button class="secondary" value="unsubscribe">Stop marketing and view balances</button>'+(completed?'<button class="secondary" value="appeal" formnovalidate>Request another review of a hidden rating</button>':'')+'<p role="status"></p>';
+ form.dataset.privateBalances='true';
  parent.append(form);
+ let generation=0,timer;
+ form.clearBalances=()=>{
+  generation++;clearTimeout(timer);form.reset();status.textContent='';
+ };
  const status=form.querySelector('p');
  form.onsubmit=async e=>{
   e.preventDefault();if(form.hasAttribute('aria-busy'))return;
+  if(document.hidden||!form.isConnected)return;
+  clearTimeout(timer);
+  const request=++generation,revision=drawerRevision;
+  const current=()=>request===generation&&revision===drawerRevision&&form.isConnected&&!document.hidden;
+  timer=setTimeout(form.clearBalances,600000);
   const op=e.submitter?.value||'balances',code=form.elements.code.value.trim();
   form.setAttribute('aria-busy','true');status.textContent='Checking…';form.reset();
   try{
    if(op==='open'){
-    const revision=drawerRevision,started=Date.now(),key=await supabaseRpc('customer_access',{p:{op,token,code}});
+    const started=Date.now(),key=await supabaseRpc('customer_access',{p:{op,token,code}});
     if(typeof key!=='string'||!key)throw Error();
-    if(revision===drawerRevision&&form.isConnected)await customerHistory(key,started);
+    if(current())await customerHistory(key,started);
     else void supabaseRpc('customer_access',{p:{op:'logout',key}}).catch(()=>{});
     return;
    }
    const result=await supabaseRpc('portal_guest',{p_token:token,p:op==='appeal'?{op}:{op,code}});
+   if(!current())return;
    status.textContent=op==='appeal'?(result?'Appeal submitted.':'No eligible rating.'):(op==='unsubscribe'?'Marketing stopped. ':'')+(result.map(r=>r.kind+' · '+(r.kind==='gift'?money(r.balance/100):r.balance)+' · '+r.expires).join(' / ')||'No active benefits.');
-  }catch{status.textContent='Not confirmed. Check your link and request a fresh code from the salon.';}
+  }catch{if(current())status.textContent='Not confirmed. Check your link and request a fresh code from the salon.';}
   finally{form.removeAttribute('aria-busy');}
  };
 }
