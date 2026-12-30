@@ -9,6 +9,8 @@ Read all 335 lines of NELAVUDARI_infrastruktura_atadas_2026-12-30.md. Verified p
 
 3. Product advanced during work to 8abf651d63274c08a4ec2feb273ad8324b835b5a. Compared seven changed paths, verified no divergent infrastructure edits on shared paths. Copied upstream changes exactly. 22/22 digests checked locally, added step 22 privilege checks and checkpoint 23, tenant-limited device expiry and isolated restored-session invalidation. Do not expose issue_customer_challenge. Mailbox/relationship proof and mailbox loss remain HOLD. Original CI is historical. Check new heads and both events again.
 
+4. 272711fa969f415f3a8d44e514783656199dc7d0 synced product 22. Actions start delays reported by GitHub. Added private monthly cost close with integer allocation, blocked gaps, warnings, pinned append-only corrections (trusted local storage, not tamper-proof, no provider credentials). Local 6/6 attribution and closing tests. net-at.cjs runs 72 AT 2026 scenarios. EUR 9144.02 monthly operating surplus models EUR 5000 monthly after tax and SVS under sole-trader assumptions, no other income. EUR 15 / 19 hypotheses only. Run node ops/infra/net-at.cjs. No prices or billing activated.
+
 ---
 
 # NELAVUDARI · 2026-12-30 · HOLD real customers
