@@ -1,3 +1,12 @@
+# NELAVUDARI · 30 Dec 2026 · second infrastructure session · HOLD
+
+Read all 335 lines of NELAVUDARI_infrastruktura_atadas_2026-12-30.md. Verified product c214a9c99818dc9edbed40588b6cf98a142b5615 PR #10 8/8, infrastructure 09ce50a22475aa0fe0b83a988dcb6e15d4b200cb 2/2. All 21 migration digests match. No intervening product change. Continue on infrastructure only. Zero spend, no production or external account changes, no live export, mail, payments, AI data, secret access or recipient switch. Always verify final runs, not partial ancestor runs.
+
+
+1. Added CI-only Chromium lifecycle through the packaged Pages client and Worker handler into locked PostgREST. Network origins and cf metadata are synthetic. Added local GoTrue global logout, revoked refresh and same-user magic link recovery assertions. Syntax checked. Require CI before credit. JWT expiry, lost mailbox, customer login and iPhone acceptance remain separate.
+
+---
+
 # NELAVUDARI · 2026-12-30 · HOLD real customers
 
 Recovered all 4950 lines of the 29 Dec handoff including the historical appendix. PR #10 c214a9c99818dc9edbed40588b6cf98a142b5615 passed 5 push and 3 PR runs. Actual infrastructure 848a3e91d14fd3e1a0fe9608b852dcf1d9f8ecd9 passed 52621919504 and 52621919412. Three commits ahead of d462299a07726f9fdb474c47f3e2cec5b67c3e69. No missing product delta at intake. No inferred credit for unpushed work. Keep the 21-step release.sha256 unchanged. No purchases, deploy, main merge, hosted migrations, live export, provider activation, external mail, founder secrets or customer data to AI. Read this section before the historical log.

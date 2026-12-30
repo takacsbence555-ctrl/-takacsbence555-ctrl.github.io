@@ -15,6 +15,7 @@ const post=(port,path,data,token)=>local(port,path,{method:'POST',body:JSON.stri
  headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})}});
 const mail=async()=> (await (await local(8025,'/api/v1/messages')).json()).messages
  .filter(m=>m.To.some(t=>t.Address==='allowed@example.invalid')).map(m=>m.ID);
+async function signIn(){
 const before=new Set(await mail());
 assert.equal((await post(9999,'/otp',{email:'allowed@example.invalid',create_user:false})).status,200);
 let id;
@@ -30,12 +31,25 @@ async function follow(){
  assert.ok([302,303,307].includes(res.status));
  const location=new URL(res.headers.get('location'));
  assert.equal(location.hostname,'127.0.0.1');
- return new URLSearchParams(location.hash.slice(1)).get('access_token');
+ const tokens=new URLSearchParams(location.hash.slice(1));
+ return tokens.has('access_token')?tokens:null;
 }
-const user=await follow();
+const tokens=await follow();
+const user=tokens?.get('access_token');
 assert.ok(user);
 assert.ok(!(await follow()));
-assert.equal((await local(9999,'/user',{headers:{authorization:'Bearer '+user}})).status,200);
+const me=await local(9999,'/user',{headers:{authorization:'Bearer '+user}});
+assert.equal(me.status,200);
+const identity=(await me.json()).id;
+const refresh_token=tokens.get('refresh_token');
+assert.ok(identity&&refresh_token);
+assert.ok((await post(9999,'/logout?scope=global',{},user)).ok);
+const revoked=await post(9999,'/token?grant_type=refresh_token',{refresh_token});
+assert.ok([400,401,403].includes(revoked.status));
+return {identity,user};
+}
+const {identity,user}=await signIn();
+console.log('PASS global logout blocks refresh');
 console.log('PASS local GoTrue -> Mailpit -> single use link, replay rejected');
 const part=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const data=part({alg:'HS256',typ:'JWT'})+'.'+part({role:'service_role',exp:Math.floor(Date.now()/1000)+180});
@@ -71,3 +85,6 @@ assert.equal(responses.filter(r=>r.status===429).length,4);
 assert.equal(accepted,12);
 for(const r of responses)if(r.ok)assert.deepEqual(await r.json(),[]);
 console.log('PASS isolated PostgREST locked role checks, gateway 12 allowed + 4 throttled, service-only dashboard');
+await delay(61000);
+assert.ok((await signIn()).identity===identity);
+console.log('PASS same identity recovered by a fresh local magic link after logout');

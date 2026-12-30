@@ -1,5 +1,5 @@
 """Only start a second PostgREST on the locked disposable clone. Never load a provider configuration."""
-import re,subprocess
+import re,subprocess,tempfile
 from pathlib import Path
 def run(name):
     if not re.fullmatch('qa_lanes_[0-9a-f]{32}',name): raise ValueError('fixture only')
@@ -9,5 +9,10 @@ def run(name):
     subprocess.run(cmd,check=True,timeout=60)
     try:
         subprocess.run(['node',str(root/'ops/infra/loopback.mjs')],check=True,timeout=100)
+        with tempfile.TemporaryDirectory() as stage:
+            subprocess.run(['bash','ops/infra/edge-build.sh',stage+'/pkg'],cwd=root,check=True)
+            subprocess.run(['docker','run','--rm','--ipc=host','--network=host','-v',str(root)+':/work:ro',
+                '-v',stage+'/pkg/app/pilot-dist:/site:ro','-w','/work','mcr.microsoft.com/playwright:v1.64.1-noble',
+                'node','ops/infra/browser-locked.mjs'],check=True,timeout=160)
     finally:
         subprocess.run(['docker','rm','-f',name],check=True,timeout=30)
