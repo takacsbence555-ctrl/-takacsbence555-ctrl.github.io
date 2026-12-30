@@ -132,3 +132,25 @@ test('direct guest grants block health and maintenance',async()=>{
  await a.rejects(health({...env,NELA_PRUNE:'approved'},net),/P0/);
  a.deepEqual(calls,['nela_dashboard','fail']);
 });
+
+test('opt-in batch reuses one clock slot and only claims the next after acknowledgement',async()=>{
+ const calls=[];let outstanding=false,attempt=0;
+ const net=async(url,opt)=>{
+  const name=url.split('/').pop();calls.push(name);
+  if(name==='nela_dispatch_slot'||name==='notification_claim_current')return Response.json(true);
+  if(name==='claim_due_email_notifications'){
+   a.ok(!outstanding);a.equal(JSON.parse(opt.body).p_limit,1);
+   if(++attempt===3)return Response.json([]);
+   outstanding=true;return Response.json([{id:'job-'+attempt,attempt_count:1,destination:'qa@example.invalid',template:'booking_confirmation',payload:{manage_token:crypto.randomUUID(),starts_at:'2032-01-01T10:00:00Z',timezone:'Europe/Vienna'}}]);
+  }
+  if(name==='emails')return Response.json({id:'msg-'+attempt});
+  if(name==='notification_finish_claim'){outstanding=false;return Response.json(true)}
+  if(name===env.DISPATCH_PULSE)return new Response('ok');
+  throw Error('unexpected');
+ };
+ for(const v of ['0','11','1.5',2])await a.rejects(dispatch({...env,NELA_DISPATCH_LIMIT:v},net));
+ a.equal(calls.length,0);
+ await dispatch({...env,NELA_DISPATCH_LIMIT:'4'},net);
+ a.equal(attempt,3);a.equal(calls.filter(n=>n==='emails').length,2);
+ a.equal(calls.filter(n=>n==='nela_dispatch_slot').length,1);a.equal(calls.at(-1),env.DISPATCH_PULSE);
+});

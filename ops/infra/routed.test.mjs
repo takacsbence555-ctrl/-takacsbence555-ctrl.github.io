@@ -10,7 +10,8 @@ const code=source.match(/async function supabaseRpc\(fn,params\)\{[^]*?\n\}/)[0]
 assert.ok(!code.includes('SUPABASE_KEY')&&!code.includes('rest/v1'));
 assert.ok(source.includes('headers:ownerAuthHeaders()'));
 const key=()=>randomBytes(32).toString('hex');
-const e={APP_ORIGIN:'https://demo.netlify.app',SUPABASE_URL:'https://lpnewhfsbpwyjgdpoxqj.supabase.co',SUPABASE_SERVICE_ROLE_KEY:key(),GUEST_SCOPE_KEY:key(),NELA_GUEST:'approved'};
+const edge=process.argv[3]==='edge';
+const e={APP_ORIGIN:edge?'https://demo.pages.dev':'https://demo.netlify.app',SUPABASE_URL:'https://lpnewhfsbpwyjgdpoxqj.supabase.co',SUPABASE_SERVICE_ROLE_KEY:key(),GUEST_SCOPE_KEY:key(),NELA_GUEST:'approved'};
 let hits=0,admit=true;
 const mock=async(u,o)=>{
  assert.equal(o.headers.apikey,e.SUPABASE_SERVICE_ROLE_KEY);
@@ -18,7 +19,7 @@ const mock=async(u,o)=>{
  hits++;return Response.json({fn:u.split('/').pop(),params:JSON.parse(o.body)});
 };
 const client=runInNewContext(code+';supabaseRpc',{fetch:async(url,opt)=>{
- assert.equal(url,'https://ops-qa.netlify.app/api/guest');
+ assert.equal(url,edge?'https://ops-qa.unit.workers.dev/api/guest':'https://ops-qa.netlify.app/api/guest');
  assert.deepEqual(Object.keys(opt.headers),['Content-Type']);
  const req=new Request(url,opt);req.headers.set('origin',e.APP_ORIGIN);
  return guest(req,e,'127.0.0.1',mock);

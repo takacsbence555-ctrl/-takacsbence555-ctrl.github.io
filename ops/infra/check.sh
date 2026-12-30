@@ -36,3 +36,6 @@ node "$tmp/sites/ops/ops/infra/edge.mjs"
 node ops/infra/routed.test.mjs "$tmp/sites/app/pilot-dist"
 
 node ops/infra/envelope.cjs
+node ops/infra/founder.cjs >/dev/null
+node --test ops/infra/attribute.test.cjs ops/infra/edge-runtime.test.mjs
+bash ops/infra/edge-build.sh "$tmp/cloud"

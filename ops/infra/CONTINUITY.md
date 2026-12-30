@@ -14,6 +14,10 @@ Fresh CI clone only, after controls.sql run ops/infra/usage.sql. Not a product m
 
 Run node --test ops/infra/attribute.test.cjs and node ops/infra/founder.cjs. Local 3/3 tests include 5000 synthetic tenants, exact integer remainder allocation, gap and duplicate handling. 72 deterministic cases cover six sizes, six prices and two usage profiles. Reconcile one UTC day with a complete verified paying roster plus one account statement, one entry per business. Missing or unmatched units block complete status. Split fixed costs equally, variable cost by verified units. No invoices or subscription changes. Do not assign shared traffic to arbitrary salons. Monthly plans assume 1 EUR/USD, 25% contingency, hypothetical paid Workers, 75/150 monthly users per salon, no double counting of Workers AI minimum. Founder target means operating surplus before personal tax and social contributions. At 500 salons price 15 yields about 5140 base or 2776 stress. At 1000 salons 15 yields about 10537 or 5607. These exclude initial customer acquisition capital, tax, SMS and legal costs. Retain the previous envelope for Netlify, require a quote above its known tiers.
 
+## Cloudflare and notification checkpoint · follows 4977b332b99e958f412414a8735929748e6d8d3f
+
+See CONTINUITY-EDGE.md. 29/29 local Node tests and both offline staged clients passed 27 guest calls and three negative paths each. Real providers, edge runtime and billing remain untested. Existing scheduler can process a bounded sequential group, default 1, no new clock. Synthetic test fixed by adding missing test-only management field. Corrected the meter to ignore the terminal five-attempt sentinel and block cross-tenant references at lease. Recheck latest CI before acceptance. If a parent run was cancelled, rely only on the newest complete run. Preserve recipient approval and do not claim high-volume delivery capacity. Founder recovery remains private and unverified. Keep product contracts unchanged.
+
 ---
 
 # NELAVUDARI · 2026-12-29 · HOLD

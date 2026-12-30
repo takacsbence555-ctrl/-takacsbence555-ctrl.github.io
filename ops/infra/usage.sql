@@ -17,13 +17,29 @@ language sql security definer set search_path='' as $$
 $$;
 revoke all on function kavelyq_private.count_usage(uuid,text,bigint) from public,anon,authenticated,service_role;
 
+-- Enforce the tenant relationship when the existing queue leases a row.
+-- Individual foreign keys do not enforce a common business.
+create function kavelyq_private.guard_mail_scope() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if new.channel='email' and new.status='processing' and (
+   (new.customer_id is not null and not exists(select from public.customers c where c.id=new.customer_id and c.business_id=new.business_id))
+   or (new.booking_id is not null and not exists(select from public.bookings r where r.id=new.booking_id and r.business_id=new.business_id
+    and (new.customer_id is null or r.customer_id=new.customer_id)))) then
+   new.status:='cancelled';new.last_error:='TENANT_SCOPE_MISMATCH';
+ end if;
+ return new;
+end $$;
+revoke all on function kavelyq_private.guard_mail_scope() from public,anon,authenticated,service_role;
+create trigger nela_guard_mail before insert or update of status,business_id,customer_id,booking_id,channel
+ on public.notification_queue for each row execute function kavelyq_private.guard_mail_scope();
+
 create function kavelyq_private.track_usage() returns trigger language plpgsql security definer set search_path='' as $$
 begin
  if tg_table_name='bookings' then
   perform kavelyq_private.count_usage(new.business_id,'booking_rows',1);
  elsif tg_table_name='notification_queue' then
-  if new.channel='email' then
-   perform kavelyq_private.count_usage(new.business_id,'email_attempts',new.attempt_count-case when tg_op='INSERT' then 0 else old.attempt_count end);
+  if new.channel='email' and new.status='processing' and new.attempt_count>0 then
+   perform kavelyq_private.count_usage(new.business_id,'email_attempts',case when tg_op='INSERT' or new.attempt_count>old.attempt_count then 1 else 0 end);
   end if;
  elsif tg_table_name='model_policy' then
   perform kavelyq_private.count_usage(new.business_id,'model_slots',new.used-case when tg_op='INSERT' or new.usage_day is distinct from old.usage_day then 0 else old.used end);

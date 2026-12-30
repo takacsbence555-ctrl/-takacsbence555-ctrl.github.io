@@ -5,7 +5,9 @@ const off=()=>new Response(null,{status:204});
 const stop=()=>{throw new Error('OPERATION_UNAVAILABLE')};
 function valid(env){
  return env.SITE_ID && env.SITE_ID===env.NELA_SITE_ID &&
- env.URL!==env.APP_ORIGIN && /^https:\/\/[a-z0-9-]+\.netlify\.app$/.test(env.APP_ORIGIN) &&
+ env.URL!==env.APP_ORIGIN && (/^https:\/\/[a-z0-9-]+\.netlify\.app$/.test(env.APP_ORIGIN) ||
+ (env.NELA_EDGE==='approved'&&env.NELA_ENV==='production'&&env.NELA_CLOCK==='edge'&&env.URL===env.OPS_ORIGIN&&
+ /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(env.URL)&&/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(env.APP_ORIGIN))) &&
  env.SUPABASE_URL===project && env.SUPABASE_SERVICE_ROLE_KEY?.length>=32;
 }
 function bounded(net,deadline){
@@ -35,7 +37,10 @@ export async function dispatch(env,net=fetch){
  if(!valid(env)||env.NOTIFICATIONS_ENABLED!=='true'||env.NOTIFICATIONS_PROVIDER_VERIFIED!=='true'||
  env.NOTIFICATIONS_WEBHOOK_ENABLED!=='true'||!env.RESEND_WEBHOOK_SECRET||!env.RESEND_API_KEY||
  !(env.NOTIFICATION_WORKER_SECRET?.length>=32))stop();
- const call=bounded(net,AbortSignal.timeout(21000));
+ const batch=env.NELA_DISPATCH_LIMIT??'1';
+ if(typeof batch!=='string'||!/^([1-9]|10)$/.test(batch))stop();
+ const deadline=AbortSignal.timeout(21000);
+ const call=bounded(net,deadline);
  const alert=bounded(net,AbortSignal.timeout(25500));
  const id=env.DISPATCH_PULSE;
  if(!pulseId(id))stop();
@@ -43,11 +48,15 @@ export async function dispatch(env,net=fetch){
   const slot=await rpc(env,call,'nela_dispatch_slot');
   if(slot===false)return off();
   if(slot!==true)stop();
-  const result=await runtime(env,call).worker(new Request('https://internal.invalid/worker',
+  for(let i=0;i<Number(batch);i++){
+   deadline.throwIfAborted();
+   const result=await runtime(env,call).worker(new Request('https://internal.invalid/worker',
    {method:'POST',headers:{authorization:'Bearer '+env.NOTIFICATION_WORKER_SECRET}}));
   if(!result.ok)stop();
   const summary=await result.json();
-  if(summary.failed!==0||summary.unacknowledged!==0||summary.skipped!==0||summary.disabled!==false)stop();
+  if(summary.failed!==0||summary.unacknowledged!==0||summary.skipped!==0||summary.disabled!==false||![0,1].includes(summary.accepted))stop();
+   if(!summary.accepted)break;
+  }
   await pulse(alert,id,false);
   return off();
  }catch{await pulse(alert,id,true).catch(()=>{});stop()}
