@@ -134,9 +134,16 @@ nineteen=save(19)
 apply_extension('product/calendar-window.pending.sql')
 twenty=save(20)
 apply_extension('product/sandbox-allocation.pending.sql')
-assert not ordered
 twentyone=save(21)
+apply_extension('product/customer-sessions.pending.sql')
+assert not ordered
+twentytwo=save(22)
+fresh(twentytwo)
+clone((ROOT/'audit/isolated/guest-access.sql').read_text())
+assert clone("select has_function_privilege('service_role','public.issue_customer_challenge(uuid,uuid,text,text)','execute') and not has_function_privilege('authenticated','public.issue_customer_challenge(uuid,uuid,text,text)','execute') and not has_table_privilege('anon','kavelyq_private.customer_device','select')")=='t'
+print('PASS 22 device isolation and service-only issuer')
 fresh(twentyone)
+assert clone("select to_regclass('kavelyq_private.customer_device') is null")=="t"
 clone((ROOT/'audit/isolated/guest-access.sql').read_text())
 assert clone("select not has_function_privilege('anon','public.sandbox_page(timestamptz,uuid)','execute') and has_function_privilege('authenticated','public.sandbox_page(timestamptz,uuid)','execute') and not has_function_privilege('authenticated','kavelyq_private.allocate_test_sale()','execute')")=='t'
 print('PASS 21 sandbox page owner boundary')
@@ -200,9 +207,9 @@ subprocess.run(db+['createdb','-U','postgres',target],check=True)
 restore()
 assert clone(absent)=='t' and clone(preflight)==baseline and fingerprint()==before
 print('PASS separate commits on clone and pre-cutover archive recovery to fresh database')
-assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21]
+assert sorted(vault.digests)==[0,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22]
 vault.close()
-print('PASS encrypted CMS clone recovery at checkpoints 21 20 19 18 17 16 15 14 13 12 11 10 9 8 6 0')
+print('PASS encrypted CMS clone recovery at checkpoints 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 6 0')
 sql((ROOT/paths[0]).read_text())
 sql((ROOT/paths[4]).read_text())
 

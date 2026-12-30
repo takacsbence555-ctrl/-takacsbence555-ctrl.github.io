@@ -1,4 +1,4 @@
--- Standalone extension for review AFTER all 21 release transactions. No cron enabled.
+-- Standalone extension for review AFTER all 22 release transactions. No cron enabled.
 begin;
 set local lock_timeout='3s';
 create table kavelyq_private.infra_budget(
@@ -92,6 +92,9 @@ end $$;
 create function kavelyq_private.run_retention() returns boolean language plpgsql security definer set search_path='' as $$
 begin
  if not kavelyq_private.infra_take('retention',24,3600) then return false;end if;
+ delete from kavelyq_private.customer_device where id in (select d.id from kavelyq_private.customer_device d
+ join kavelyq_private.infra_optin o using(business_id) where o.retention and o.until_at>now() and d.expires<=now()
+ order by d.expires limit 500 for update of d skip locked) and expires<=now();
  delete from kavelyq_private.customer_link where ctid in (select l.ctid from kavelyq_private.customer_link l
  join kavelyq_private.infra_optin o using(business_id) where o.retention and o.until_at>now() and l.expires<=now()
  order by l.expires limit 500 for update of l skip locked);

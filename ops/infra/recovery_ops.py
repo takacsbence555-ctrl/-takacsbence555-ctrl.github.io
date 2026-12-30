@@ -73,6 +73,10 @@ def rehearse(source):
             print('PASS interrupted restore atomic rollback before full retry')
             db(['pg_restore','-U','postgres','-d',target,'--single-transaction','--exit-on-error','--clean','--if-exists'],input=payload.pop('ops.dump'))
             assert manifest(target)==before
+            assert int(query(target,"select count(*) from kavelyq_private.customer_device"))>=3
+            query(target,"begin;delete from kavelyq_private.customer_device;delete from kavelyq_private.customer_link where purpose='history';delete from kavelyq_private.portal_pass;commit")
+            assert query(target,"select not exists(select from kavelyq_private.customer_device) and not exists(select from kavelyq_private.customer_link where purpose='history') and not exists(select from kavelyq_private.portal_pass)")=='t'
+            print('PASS quarantine restored devices, challenges, history and portal codes')
             query(target,(ROOT/'ops/infra/guest_acl.sql').read_text())
             assert query(target,"select public.nela_ops_status()->>'brevo_pending'")=='10001'
             assert query(target,"select not has_function_privilege('anon','public.nela_brevo_event(text,text,bigint)','execute') and not has_table_privilege('authenticated','kavelyq_private.brevo_inbox','select')")=='t'

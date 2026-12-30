@@ -7,8 +7,16 @@ from recovery import db,query,manifest
 from age_recovery import checked,atomic_decrypt_for_drill
 from drive_drill import replay
 ORDER=[line.split()[1] for line in (ROOT/'ops/infra/release.sha256').read_text().splitlines()]
-assert len(ORDER)==len(set(ORDER))==21
+assert len(ORDER)==len(set(ORDER))==22
 def verify(sql,step):
+    assert sql("select to_regclass('kavelyq_private.customer_device') is not null")==('t' if step>=22 else 'f')
+    if step>=22:
+        assert sql("""select has_function_privilege('service_role','public.issue_customer_challenge(uuid,uuid,text,text)','execute')
+            and not has_function_privilege('anon','public.issue_customer_challenge(uuid,uuid,text,text)','execute')
+            and not has_function_privilege('authenticated','public.issue_customer_challenge(uuid,uuid,text,text)','execute')
+            and not has_table_privilege('authenticated','kavelyq_private.customer_device','select')
+            and not has_table_privilege('anon','kavelyq_private.customer_device','select')
+            and (select relrowsecurity from pg_class where oid='kavelyq_private.customer_device'::regclass)""")=='t'
     if step>=21: sql((ROOT/'ops/infra/allocation_acl.sql').read_text())
     if step>=20: sql((ROOT/'ops/infra/guest_acl.sql').read_text())
     for stage,expr in [(17,"exists(select from pg_attribute where attrelid='kavelyq_private.plans'::regclass and attname='site_zone' and not attisdropped)"),(18,"to_regclass('kavelyq_private.customer_link') is not null"),(19,"to_regclass('kavelyq_private.listing_pin') is not null")]:
@@ -110,7 +118,7 @@ def main():
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_terms') is not null")==('t' if step>=8 else 'f')
                 assert execute(restored,"select to_regclass('kavelyq_private.pilot_invitations') is not null")==('t' if step>=6 else 'f')
                 print('PASS fresh restore stage',step,'tables',len(before['tables']),flush=True)
-            print('PASS 21 ordered commits, interrupted DDL, 22 Drive-mock encrypted checkpoints, 2 synthetic recipients, reverse recovery')
+            print('PASS 22 ordered commits, interrupted DDL, 23 Drive-mock encrypted checkpoints, 2 synthetic recipients, reverse recovery')
     finally:
         for name in owned: db(['dropdb','-U','postgres',name])
 if __name__=='__main__': main()

@@ -48,6 +48,9 @@ try:
         values('{tenant}','all','lane-test',0,'approved',now()-interval '1 day','{owner}'),
               ('{tenant}','all','future-test',0,'approved',now()+interval '1 day','{owner}');
         update kavelyq_private.campaign set message='A',variant_b='B' where business_id='{tenant}' and title='lane-test';
+        insert into kavelyq_private.customer_device(customer,business_id,purpose,digest,expires)
+        select id,business_id,'device',sha256(uuid_send(gen_random_uuid())),now()+case when display_name='Synthetic lane 1' then interval '-2 minutes' else interval '10 minutes' end
+        from public.customers where display_name in ('Synthetic lane 1','Synthetic lane 2') and business_id='{tenant}';
         insert into kavelyq_private.customer_link(customer,business_id,purpose,digest,expires)
         select id,business_id,'history',sha256(uuid_send(gen_random_uuid())),now()-interval '2 minutes'
         from public.customers where business_id='{tenant}' and display_name='Synthetic lane 1';
@@ -93,6 +96,8 @@ try:
     assert sql("select count(*) from kavelyq_private.audience j join kavelyq_private.campaign c on c.id=j.campaign where c.title='lane-test' and j.arm<>case when get_byte(uuid_send(j.customer),0)%2=1 then 'B' else 'A' end")=='0'
     assert sql(f"select count(*) from kavelyq_private.customer_link l join public.customers y on y.id=l.customer where y.display_name='Synthetic lane 1' and l.business_id='{a}'")=='0'
     assert sql(f"select count(*) from kavelyq_private.customer_link l join public.customers y on y.id=l.customer where y.display_name='Synthetic lane 1' and l.business_id='{b}'")=='1'
+    for tenant,expected in [(a,'1'),(b,'2')]:
+        assert sql(f"select count(*) from kavelyq_private.customer_device d join public.customers c on d.customer=c.id where c.display_name in ('Synthetic lane 1','Synthetic lane 2') and d.business_id='{tenant}'")==expected
     print('PASS consented A/B assignment and selective expiry of portal credentials')
     assert sql("select count(*) from kavelyq_private.renewal_review")=='1'
     assert sql("select not has_function_privilege('authenticated','public.nela_ops_status()','execute') and not has_function_privilege('anon','public.nela_ops_status()','execute')")=='t'
@@ -124,8 +129,12 @@ try:
     measure(sql,a,b)
     from recovery_ops import rehearse
     rehearse(name)
+    from scale_ci import exercise as scale
+    scale(sql,a,b)
     close(sql)
     from loopback import run
     run(name)
+    sql((root/'ops/infra/identity_ci.sql').read_text())
+    print('PASS synthetic customer token insufficient, one-use code, history logout and replay denial')
 finally:
     db(['dropdb','-U','postgres',name])

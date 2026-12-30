@@ -5,6 +5,10 @@ Read all 335 lines of NELAVUDARI_infrastruktura_atadas_2026-12-30.md. Verified p
 
 1. Added CI-only Chromium lifecycle through the packaged Pages client and Worker handler into locked PostgREST. Network origins and cf metadata are synthetic. Added local GoTrue global logout, revoked refresh and same-user magic link recovery assertions. Syntax checked. Require CI before credit. JWT expiry, lost mailbox, customer login and iPhone acceptance remain separate.
 
+2. 1ac2962d732721521ea65d393d32fb63234425bf started CI. New optional fair.sql + budget.sql on disposable clone after recovery only. Least recently served eligible business, per-business deadline order, expiry quarantine, service-only one-time reviewed dead-letter recovery. Legacy unlimited-deadline jobs retained. Worst-case discretionary spend reservation (allow/allow_warn only, missing cap denies, no refunds). Added contention and rollback load checks plus post-browser portal replay checks. Python compile passed. Require CI for PostgreSQL, no provider connection, no active spending path.
+
+3. Product advanced during work to 8abf651d63274c08a4ec2feb273ad8324b835b5a. Compared seven changed paths, verified no divergent infrastructure edits on shared paths. Copied upstream changes exactly. 22/22 digests checked locally, added step 22 privilege checks and checkpoint 23, tenant-limited device expiry and isolated restored-session invalidation. Do not expose issue_customer_challenge. Mailbox/relationship proof and mailbox loss remain HOLD. Original CI is historical. Check new heads and both events again.
+
 ---
 
 # NELAVUDARI · 2026-12-30 · HOLD real customers
