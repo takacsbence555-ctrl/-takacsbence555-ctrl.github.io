@@ -453,6 +453,37 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
   form.elements.code.value='c'.repeat(36);x.w.closeDrawer();
   assert.equal(form.elements.code.value,'');x.w.close();
  });
+ await test('salon login without a booking, neutral denial, device revoke and global sign-out in German',async()=>{
+  const x=setup('https://kavelyq.test/?view=booking&salon=demo-beauty&account=1&lang=de',true);await settle();
+  const entry=x.q('#customerAccount');assert.equal(entry.textContent,'Kundenkonto');
+  x.q('[data-lang=EN]').click();assert.equal(entry.textContent,'Customer account');
+  x.q('[data-lang=DE]').click();assert.equal(x.q('#bookNext').textContent,'Weiter');
+  entry.click();
+  const calls=[],form=x.q('#accountLogin'),code='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  x.w.fetch=async(u,o)=>{
+   const p=JSON.parse(o.body).p;calls.push(p);
+   if(calls.length===1)return {ok:false,text:async()=>'internal reason'};
+   const result=p.op==='recover'?'private-session-marker':p.op==='history'?{rows:[],credits:[{kind:'points',balance:54,expires:'2037-01-03'}]}:p.op==='devices'?
+   [{id:'here',current:true,created:'2037-01-01'},...calls.some(q=>q.op==='revoke_device')?[]:[{id:'away',current:false,created:'2037-01-02'}]]:true;
+   return {ok:true,text:async()=>JSON.stringify(result)};
+  };
+  const submit=async op=>{form.elements.code.value=code;form.requestSubmit(form.querySelector('[value='+op+']'));await settle();};
+  await submit('login');assert.equal(form.elements.code.value,'');assert.match(form.textContent,/Zugang nicht bestätigt/);
+  assert(!form.textContent.includes('internal reason'));
+  x.w.confirm=()=>false;await submit('recover');assert.equal(calls.length,1);
+  x.w.confirm=()=>true;await submit('recover');
+  assert.deepEqual(calls[1],{op:'recover',code,salon:'demo-beauty'});
+  assert.match(x.q('#historyRows').textContent,/Punkte · 54/);
+  x.q('[data-list]').click();await settle();x.q('#accountDevices section button').click();await settle();
+  assert.equal(calls.find(p=>p.op==='revoke_device').id,'away');
+  assert(!x.q('#accountDevices section button'));
+  for(const s of [x.w.location.href,JSON.stringify(x.w.sessionStorage),JSON.stringify(x.w.localStorage),x.q('#drawer').innerHTML]){
+   assert(!s.includes('private-session-marker'));assert(!s.includes(code));
+  }
+  x.q('[data-end]').click();await settle();
+  assert(calls.some(p=>p.op==='logout_all'));assert.equal(x.q('#historyRows').textContent,'');
+  assert.equal(x.q('#accountDevices').textContent,'');x.w.close();
+ });
  await test('guest visit builder retains ordered service and employee choices and quoted prices',async()=>{
   const x=setup(undefined,true);await settle();
   const calls=[];

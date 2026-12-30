@@ -123,3 +123,9 @@ Only synthetic EUR. New sandbox_sale documents snapshot the effective booking-da
 - N — Eight rolling weekly totals, most recent first. Suppress the weighted four-week estimate below four positive weeks. Display historical weekly baseline error for four holdouts separately. Compare the next 30 days of reservations and shift minutes as a prompt to review. Never infer availability or annual seasonality. No model call or new data source.
 - N — Render Operator decision fields as text. Clear cached snapshots and drawer contents on sign-out. Ignore stale generations and late balance replies. Clear private codes on background or close. Confirm in actual device tests before accepting.
 - N — 5,000 synthetic constant weekly histories. Test 10,000 synthetic ledger rows, 50 pages, exact local agreement, and rejection above the limit. No throughput guarantee.
+
+## 30 December · authenticated customer pilot controls
+
+- N / F — Test a non-demo catalog with ?view=booking&salon=demo-beauty&account=1&lang=de in isolated fixtures only. No account code in a URL. Customer account accepts an out-of-band verified challenge without an appointment. Device list reveals times and opaque device IDs only. Recovery requires confirmation, global logout revokes all history sessions and unused passes. No public challenge issuer. Provider proof and external delivery BLOCKED.
+- N / T — DE/EN selection, booking headings and navigation, guest history, balance labels, requests and session controls. Real Safari, all remaining text, localized policies and owner workflows pending.
+- N — Compare migration 22 and 27 guest signatures. Keep service-only issuance outside the guest allowlist. Check wrong purpose, salon mismatch, expiry, contact changes, revoke, replay and simultaneous exchange in isolated SQL.

@@ -96,7 +96,7 @@ function loadDemoState(){
 function clearDemoState(){try{localStorage.removeItem(STORAGE_KEY);localStorage.removeItem("operator-demo-state-v1")}catch(e){}}
 loadDemoState();
 // Public demo is English-only. Migrate stale saved language from older builds.
-state.guestLang = "EN";
+state.guestLang = new URLSearchParams(location.search).get('lang')==='de'?'DE':'EN';
 
 const deskLinks={
  calendar:['week','All locations · weekly calendar'],locations:['rooms','Rooms, equipment and prices'],
@@ -2428,7 +2428,7 @@ function bookRefresh() {
   ][state.bookStep - 1];
   const success=$("#bookingSuccess");if(success&&!success.classList.contains("hidden"))return;
   if(document.readyState!=="loading")saveRoute();
-  const next=$("#bookNext"); if(next){ next.disabled=guestBookingBusy||!bookingCatalogReady||!ok; next.textContent=state.bookStep===4?("Confirm booking"):("Continue"); }
+  const next=$("#bookNext"); if(next){ next.disabled=guestBookingBusy||!bookingCatalogReady||!ok; next.textContent=state.bookStep===4?(state.guestLang==='DE'?'Buchung bestätigen':'Confirm booking'):(state.guestLang==='DE'?'Weiter':'Continue'); }
 }
 function bindBookingChoices(){
 $$("[data-service]").forEach(b => b.onclick = () => {
@@ -2615,8 +2615,10 @@ async function cancelGuestBooking(){
  if(!confirm("Cancel this booking?"))return;
  try{const r=await supabaseRpc("cancel_public_booking",{p_token:token});if(state.guestBooking?.manageToken===token)state.guestBooking.status="Cancelled";saveDemoState();syncGuestBookingSummary();closeDrawer();toast("Booking cancelled",r?.within_policy?"Cancelled within policy.":"Cancelled after the policy deadline.");}catch(e){toast("Could not cancel booking");}
 }
-function applyGuestLanguage(){
- state.guestLang="EN";saveDemoState();
+function applyGuestLanguage(lang=state.guestLang){
+ state.guestLang=lang==='DE'?'DE':'EN';saveDemoState();
+ const de=state.guestLang==='DE';
+ $('#booking').lang=de?'de-AT':'en-GB';
  const set=(sel,html)=>{const n=$(sel);if(n)n.innerHTML=html};
  set(".booking-kicker","ONLINE BOOKING · POWERED BY NELAVUDARI");
  set(".booking-main>h1",escLive(KavelyqProduct.industryConfig(bookingBusinessType).bookingTitle));
@@ -2637,11 +2639,41 @@ function applyGuestLanguage(){
  if(BOOKING_BUSINESS==='demo-studio')$$('.service-card small').forEach((n,i)=>{if(descriptions[i])n.textContent=descriptions[i]});
  $$('[data-action="repeat-cut"]').forEach((b,i)=>b.textContent=i===0?'↻ Repeat your last cut':'Book again');
  $$('.date-strip button').forEach(b=>displayBookingDay(b,b.dataset.date,'en-GB'));
- $$(".lang [data-lang]").forEach(x=>x.classList.toggle("active",x.dataset.lang==="EN"));
+ $$(".lang [data-lang]").forEach(x=>{
+  const active=x.dataset.lang===state.guestLang;x.classList.toggle("active",active);x.setAttribute('aria-pressed',String(active));
+ });
+ const local=(selector,en,german)=>{const el=$(selector);if(el)el.textContent=de?german:en;};
+ local('#customerAccount','Customer account','Kundenkonto');
+ local('#buildVisit','Book multiple services','Mehrere Leistungen buchen');
+ local('label[for="siteDate"]','Date in each location’s local time','Datum je Standort (Ortszeit)');
+ local('#siteDate + button','Business calendar','Geschäftskalender');
+ local('#bookingSuccess [data-action="manage-guest-booking"]','Manage booking','Buchung verwalten');
+ local('#bookingSuccess [data-guest-action="rebook"]','Book again','Erneut buchen');
+ local('.safe','SECURE BOOKING','SICHERE BUCHUNG');
+ if($('#guestName'))$('#guestName').placeholder=de?'Dein Name':'Your name';
+ if(de){
+  set('.booking-kicker','ONLINE-BUCHUNG · MIT NELAVUDARI');
+  set('.booking-main>h1','Termin buchen');
+  set('.booking-lead','Wähle die Leistung, die Fachkraft und deinen Termin.');
+  heads.forEach((n,i)=>{if(i<4)n.textContent=['Leistung wählen','Fachkraft wählen','Uhrzeit wählen','Fast geschafft'][i];});
+  $$('.book-step .section-title small').forEach((n,i)=>n.textContent='SCHRITT '+(i+1));
+  set('#bookBack','Zurück');set('#bookNext',state.bookStep===4?'Buchung bestätigen':'Weiter');
+  set('.booking-summary>h3','Deine Buchung');
+  $$('.booking-summary .sum-row>span').forEach((n,i)=>{if(i<4)n.textContent=['Leistung','Fachkraft','Termin','Gesamt'][i];});
+  set('.or span','oder ohne Konto buchen');
+  if(phone?.firstChild?.nodeType===3)phone.firstChild.textContent='Telefon';
+  set('.waitlist-card span','Kein passender Termin?');set('.waitlist-card strong','Auf die Warteliste setzen →');
+  set('.deposit-card b','Keine Onlinezahlung');set('.deposit-card small','Du kannst deinen Termin ohne Onlinezahlung bestätigen.');set('.deposit-card strong',money(0)+' jetzt');
+  if(policyText)policyText.textContent=bookingIsDemo?'Dies ist eine Demo. Bitte nur erfundene Kontaktdaten verwenden. Kein echter Termin, keine Zahlung und keine Stornogebühr.':bookingCancellationPolicy.replace('Cancellation window: ','Stornofrist: ').replace(' hours. ',' Stunden. ').replace('Contact the business for its policy.','Frage den Salon nach den Bedingungen.');
+  if(success&&!success.classList.contains('hidden')){
+   set('#bookingSuccess small','BESTÄTIGT');set('#bookingSuccess h2','Buchung bestätigt.');set('#bookingSuccess [data-action="new-booking"]','Neue Buchung');
+  }
+  $$('.date-strip button').forEach(b=>displayBookingDay(b,b.dataset.date,'de-AT'));
+ }
  syncGuestBookingSummary();
 }
 window.applyGuestLanguage=applyGuestLanguage;
-$$(".lang [data-lang]").forEach(b=>b.onclick=()=>applyGuestLanguage());
+$$(".lang [data-lang]").forEach(b=>b.onclick=()=>{applyGuestLanguage(b.dataset.lang);const url=new URL(location.href);url.searchParams.set('lang',b.dataset.lang.toLowerCase());history.replaceState(null,'',url.pathname+url.search+url.hash);});
 bind();
 renderModule(window.__pendingModule || "home");
 applyGuestLanguage(state.guestLang);
@@ -2724,6 +2756,11 @@ async function loadBookingCatalog(){
    btn.textContent=state.guestLang==='EN'?'Book multiple services':'Mehrere Leistungen buchen';
    btn.onclick=()=>buildVisit(c);$('.service-list').after(btn);
   }
+  if(new URLSearchParams(location.search).get('account')==='1'&&!$('#customerAccount')){
+   const entry=document.createElement('button');entry.type='button';entry.className='secondary';entry.id='customerAccount';
+   entry.onclick=openCustomerAccount;$('.service-list').before(entry);
+  }
+  $$('.social-login,.or').forEach(n=>n.classList.add('hidden'));
   bindBookingChoices();restoreRoute();syncGuestBookingSummary();applyGuestLanguage();
  }catch(e){bookingCatalogReady=false;$$('[data-service],[data-barber],[data-time]').forEach(b=>b.disabled=true);bookRefresh();let n=$('#bookingBackendStatus');if(!n){n=document.createElement('p');n.id='bookingBackendStatus';n.setAttribute('role','alert');$('.booking-main').prepend(n);}n.textContent='Online booking is temporarily unavailable. No booking can be confirmed. Please contact the business or reload to retry.';toast('Booking data unavailable','No appointment has been saved.');}
 }
@@ -2887,8 +2924,76 @@ async function renderOperations(host,kind,items,active,reload){
 function withdrawalText(r){
  return ['Eingangsbestätigung / Withdrawal receipt','Hiermit widerrufe ich den Vertrag. / I withdraw from the contract.', 'Name: '+r.name,'Vertrag / Contract: '+r.booking,'Bestätigung an / Send receipt to: '+r.email,'Eingang / Received: '+r.received].join('\n');
 }
-async function customerHistory(key,started=Date.now()){
- openDrawer('<h2>My appointments</h2><p>Private session · up to ten minutes. Switching away signs you out. Gift amounts use cents. A request requires salon approval.</p><button class="secondary" id="endHistory">Sign out</button><p role="status" id="historyState"></p><section id="historyRows"></section>');
+function openCustomerAccount(){
+ const de=state.guestLang==='DE',t=(en,german)=>de?german:en;
+ openDrawer('<h2>'+t('Customer account','Kundenkonto')+'</h2><p>'+
+  t('Enter the one-time code after identity verification. Codes expire in five minutes.','Gib nach der Identitätsprüfung den Einmalcode ein. Er gilt fünf Minuten.')+
+  '</p><form id="accountLogin" data-private-balances><label>'+t('Single-use code','Einmalcode')+
+  '<input required name="code" type="password" maxlength="36" minlength="36" autocomplete="one-time-code" spellcheck="false"></label>'+
+  '<button class="primary" value="login">'+t('Sign in','Anmelden')+'</button>'+
+  '<p>'+t('Recovery closes all account sessions. It does not cancel appointments.','Die Wiederherstellung beendet alle Kontositzungen. Termine bleiben bestehen.')+
+  '</p><button class="secondary" value="recover">'+t('Use recovery code','Wiederherstellungscode verwenden')+'</button><output role="status"></output></form>');
+ const form=$('#accountLogin'),out=form.querySelector('output'),revision=drawerRevision;
+ let generation=0;
+ form.clearBalances=()=>{generation++;form.reset();out.textContent='';};
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(document.hidden||revision!==drawerRevision||form.hasAttribute('aria-busy'))return;
+  const op=e.submitter?.value==='recover'?'recover':'login',code=form.elements.code.value.trim();
+  form.reset();
+  const failure=t('Access not confirmed. Check the code or contact the salon.','Zugang nicht bestätigt. Prüfe den Code oder kontaktiere den Salon.');
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code)){out.textContent=failure;return;}
+  if(op==='recover'&&!confirm(t('End all other account sessions?','Alle anderen Kontositzungen beenden?')))return;
+  const request=++generation,started=Date.now();
+  const current=()=>request===generation&&revision===drawerRevision&&form.isConnected&&!document.hidden;
+  form.setAttribute('aria-busy','true');out.textContent=t('Checking…','Prüfung läuft…');
+  try{
+   const key=await supabaseRpc('customer_access',{p:{op,code,salon:BOOKING_BUSINESS}});
+   if(typeof key!=='string'||!key)throw Error();
+   if(current())await customerHistory(key,started,true);
+   else void supabaseRpc('customer_access',{p:{op:'logout',key}}).catch(()=>{});
+  }catch{if(current())out.textContent=failure;}finally{form.removeAttribute('aria-busy');}
+ };
+}
+function sessionControls(call,current,end,t,de){
+ const devices=$('#accountDevices'),list=devices.querySelector('section'),message=devices.querySelector('output');
+ let request=0;
+ const show=async(action)=>{
+  if(!current())return;
+  const seq=++request;
+  list.replaceChildren();message.textContent=t('Checking…','Prüfung läuft…');
+  try{
+   if(action&&await call(action)!==true)throw Error();
+   if(!current()||seq!==request)return;
+   if(action?.op==='logout_all'){end();return;}
+   const rows=await call({op:'devices'});
+   if(!current()||seq!==request)return;
+   if(!Array.isArray(rows)||rows.length>5||!rows.some(r=>r.current===true))throw Error();
+   message.textContent='';
+   for(const r of rows){
+    const row=document.createElement('p');
+    row.textContent=new Date(r.created).toLocaleString(de?'de-AT':'en-GB')+' · ';
+    if(r.current)row.append(t('Current session','Aktuelle Sitzung'));
+    else{
+     const remove=document.createElement('button');remove.className='secondary';
+     remove.textContent=t('End session','Sitzung beenden');
+     remove.onclick=()=>show({op:'revoke_device',id:r.id});row.append(remove);
+    }
+    list.append(row);
+   }
+  }catch{if(current()&&seq===request)message.textContent=t('Not confirmed. Check active sessions again.','Nicht bestätigt. Prüfe die Sitzungen erneut.');}
+ };
+ devices.querySelector('[data-list]').onclick=()=>show();
+ devices.querySelector('[data-end]').onclick=()=>{
+  if(confirm(t('Sign out all account sessions?','Alle Kontositzungen beenden?')))void show({op:'logout_all'});
+ };
+}
+async function customerHistory(key,started=Date.now(),account=false){
+ const de=state.guestLang==='DE',t=(en,german)=>de?german:en;
+ const label=v=>de?({completed:'Abgeschlossen',cancelled:'Storniert',confirmed:'Bestätigt',no_show:'Nicht erschienen',gift:'Gutschein',membership:'Mitgliedschaft',package:'Paket',points:'Punkte'})[v]||v:v;
+ openDrawer('<h2>'+t('My appointments','Meine Termine')+'</h2><p>'+t('Private session · up to ten minutes. Switching away signs you out. Gift amounts use cents. A request requires salon approval.','Private Sitzung · bis zu zehn Minuten. Beim Wechsel der App wirst du abgemeldet. Gutscheine in Cent. Der Salon muss Anfragen bestätigen.')+'</p><button class="secondary" id="endHistory">'+t('Sign out','Abmelden')+'</button>'+
+ (account?'<div id="accountDevices"><button data-list class="secondary">'+t('Active sessions','Aktive Sitzungen')+'</button><button data-end class="secondary">'+t('Sign out everywhere','Überall abmelden')+'</button><output role="status"></output><section></section></div>':'')+
+ '<p role="status" id="historyState"></p><section id="historyRows"></section>');
  const revision=drawerRevision,box=$('#historyRows'),status=$('#historyState');
  const expires=started+600000;
  const current=()=>{
@@ -2902,7 +3007,7 @@ async function customerHistory(key,started=Date.now()){
   void call({op:'logout'}).catch(()=>{});
   window.removeEventListener('pagehide',end);
   document.removeEventListener('visibilitychange',current);
-  key=null;box.replaceChildren();status.textContent='Session closed.';clearTimeout(timer);
+  key=null;$('#accountDevices')?.replaceChildren();box.replaceChildren();status.textContent=t('Session closed.','Sitzung beendet.');clearTimeout(timer);
   if(revision===drawerRevision)closeDrawer();
  };
  const timer=setTimeout(end,Math.max(0,expires-Date.now()));
@@ -2911,36 +3016,37 @@ async function customerHistory(key,started=Date.now()){
  $('#endHistory').onclick=end;
  box.endSession=end;
  $('#endHistory').focus();
+ if(account)sessionControls(call,current,end,t,de);
  let historyPage=0;
  async function page(cursor={}){
   if(!current())return;
   const request=++historyPage;
-  status.textContent='Loading…';
+  status.textContent=t('Loading…','Wird geladen…');
   try{
    const {rows,credits}=await call({op:'history',...cursor});
    if(!current()||request!==historyPage)return;
-   box.replaceChildren();status.textContent=rows.length?'':'No appointments.';
+   box.replaceChildren();status.textContent=rows.length?'':t('No appointments.','Keine Termine.');
    const wallet=document.createElement('section'),title=document.createElement('h3');
-   title.textContent='Active benefits';wallet.append(title);
+   title.textContent=t('Active benefits','Aktive Guthaben');wallet.append(title);
    const summary=document.createElement('p');
-   summary.textContent=credits.length?'Up to 100 active balances, earliest expiry first.':'No active benefits.';
+   summary.textContent=credits.length?t('Up to 100 active balances, earliest expiry first.','Bis zu 100 aktive Guthaben nach Ablaufdatum.'):t('No active benefits.','Keine aktiven Guthaben.');
    wallet.append(summary);
    for(const credit of credits){
     const entry=document.createElement('p');
-    entry.textContent=credit.kind+' · '+(credit.kind==='gift'?credit.balance+' cents':credit.balance)+' · '+credit.expires;
+    entry.textContent=label(credit.kind)+' · '+(credit.kind==='gift'?credit.balance+t(' cents',' Cent'):credit.balance)+' · '+credit.expires;
     wallet.append(entry);
    }
    box.append(wallet);
    for(const row of rows.slice(0,20)){
     const article=document.createElement('article');
-    const date=new Date(row.starts_at).toLocaleString('en-GB',{timeZone:row.zone});
-    article.textContent=date+' · '+row.zone+' · '+row.name+' · '+row.status;
+    const date=new Date(row.starts_at).toLocaleString(de?'de-AT':'en-GB',{timeZone:row.zone});
+    article.textContent=date+' · '+row.zone+' · '+row.name+' · '+label(row.status);
     box.append(article);
     if(row.status!=='completed'||!credits.length)continue;
     const f=document.createElement('form');
-    f.innerHTML='<label>Benefit<select name="credit"></select></label><label>Units or gift cents<input type="number" name="units" required min="1" value="1"></label><button class="secondary">Request redemption</button><output></output>';
+    f.innerHTML='<label>'+t('Benefit','Guthaben')+'<select name="credit"></select></label><label>'+t('Units or gift cents','Einheiten oder Cent')+'<input type="number" name="units" required min="1" value="1"></label><button class="secondary">'+t('Request redemption','Einlösung anfragen')+'</button><output></output>';
     const sel=f.elements.credit,button=f.querySelector('button'),out=f.querySelector('output');
-    credits.forEach((c,i)=>sel.add(new Option(c.kind+' · '+c.balance+' · '+c.expires,String(i))));
+    credits.forEach((c,i)=>sel.add(new Option(label(c.kind)+' · '+c.balance+' · '+c.expires,String(i))));
     sel.onchange=()=>{const c=credits[sel.selectedIndex];f.elements.units.max=['package','membership'].includes(c.kind)?1:c.balance;};
     sel.onchange();
     f.onsubmit=async e=>{
@@ -2948,19 +3054,19 @@ async function customerHistory(key,started=Date.now()){
      const c=credits[sel.selectedIndex];button.disabled=true;
      try{
       if(await call({op:'request',booking:row.id,benefit:c.id,version:c.version,units:Number(f.elements.units.value)})!==true)throw Error();
-      out.textContent='Awaiting salon approval. No balance deducted.';
-     }catch{out.textContent='Not confirmed. Check eligibility or a pending request.';button.disabled=false;}
+      out.textContent=t('Awaiting salon approval. No balance deducted.','Bestätigung ausstehend. Kein Guthaben abgezogen.');
+     }catch{out.textContent=t('Not confirmed. Check eligibility or a pending request.','Nicht bestätigt. Prüfe die Bedingungen und offene Anfragen.');button.disabled=false;}
     };
     article.append(f);
    }
    if(rows.length>20){
-    const more=document.createElement('button');more.className='secondary';more.textContent='Older appointments';
+    const more=document.createElement('button');more.className='secondary';more.textContent=t('Older appointments','Ältere Termine');
     more.onclick=()=>{more.disabled=true;void page({before:rows[19].starts_at,last:rows[19].id});};box.append(more);
    }
    if(cursor.last){
-    const latest=document.createElement('button');latest.textContent='Latest appointments';latest.onclick=()=>page();box.append(latest);
+    const latest=document.createElement('button');latest.textContent=t('Latest appointments','Neueste Termine');latest.onclick=()=>page();box.append(latest);
    }
-  }catch{if(current()&&request===historyPage){box.replaceChildren();status.textContent='History unavailable. Verify access again.';}}
+  }catch{if(current()&&request===historyPage){box.replaceChildren();status.textContent=t('History unavailable. Verify access again.','Verlauf nicht verfügbar. Bitte erneut anmelden.');}}
  }
  await page();
 }
