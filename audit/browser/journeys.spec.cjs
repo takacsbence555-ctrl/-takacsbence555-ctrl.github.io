@@ -153,3 +153,37 @@ test('private wallet with no visits, sign-out and network failure',async({page},
  await expect(box).toBeEmpty();
  await press(page.locator('#endHistory'),info);
 });
+test('German account sign-in, session revoke and sign-out without a booking token',async({page},info)=>{
+ const calls=[];
+ await page.route('**/rest/v1/rpc/customer_access',async route=>{
+  const {p}=route.request().postDataJSON();calls.push(p.op);
+  if(p.op==='login'){
+   expect(p.salon).toBe('demo-beauty');
+   expect(p.token).toBeUndefined();
+   return route.fulfill({json:'mock-session-marker'});
+  }
+  if(p.op==='history')return route.fulfill({json:{rows:[],credits:[{kind:'points',balance:42,expires:'2037-01-01'}]}});
+  if(p.op==='devices')return route.fulfill({json:[
+   {id:'here',current:true,created:'2037-01-02T00:00Z'},
+   ...(calls.includes('revoke_device')?[]:[{id:'away',current:false,created:'2037-01-01T10:00Z'}])
+  ]});
+  return route.fulfill({json:true});
+ });
+ await page.goto('/?view=booking&salon=demo-beauty&account=1&lang=de');
+ await expect(page.locator('#customerAccount')).toHaveText('Kundenkonto');
+ await press(page.locator('#customerAccount'),info);
+ const code='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+ await page.locator('#accountLogin input').fill(code);
+ await press(page.locator('#accountLogin [value=login]'),info);
+ await expect(page.locator('#historyRows')).toContainText('Punkte · 42');
+ await press(page.locator('[data-list]'),info);
+ await press(page.locator('#accountDevices section button'),info);
+ await expect(page.locator('#accountDevices section p')).toHaveCount(1);
+ expect(await page.locator('#drawer').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+ page.once('dialog',d=>d.accept());
+ await press(page.locator('[data-end]'),info);
+ await expect(page.locator('#drawer')).toBeHidden();
+ expect(calls).toContain('logout_all');
+ const exposed=await page.evaluate(()=>JSON.stringify([location.href,localStorage,sessionStorage,document.querySelector('#drawer').innerHTML]));
+ expect(exposed).not.toContain(code);expect(exposed).not.toContain('mock-session-marker');
+});

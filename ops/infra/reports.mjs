@@ -19,14 +19,14 @@ export function dashboard(s,now=Date.now()){
  if(docs)check([s.documents_action,s.documents_ready].every(n=>Number.isSafeInteger(n)&&n>=0));
  const counts=[s.dead_email,s.brevo_pending,s.reviews];
  check(counts.every(n=>Number.isSafeInteger(n)&&n>=0));
- const good=!s.documents_action&&s.health?.isolation===true&&s.health.stale===false&&s.health.unacknowledged===false&&
+ const good=docs&&s.gateway_locked===true&&!s.documents_action&&s.health?.isolation===true&&s.health.stale===false&&s.health.unacknowledged===false&&
  s.brevo_overdue===false&&!s.dead_email&&!cards.some(c=>c.includes('class="bad"'));
  return '<!doctype html><html lang="hu"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'+
  '<title>NELA · Üzemeltetés</title><style>body{font:17px system-ui;margin:6%;color:#16302c;background:#f6f5ee}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}article{padding:22px;border-radius:16px;background:white}strong{display:block;font-size:24px;margin:12px 0}.good{color:#00634c}.bad{color:#9e291c}</style>'+
  '<h1>NELA · Üzemeltetés</h1>Pillanatkép · '+new Date(s.snapshot).toISOString()+
  '<h2 class="'+(good?'good':'bad')+'">'+(good?'Belső ellenőrzés rendben':'Beavatkozás szükséges')+'</h2><main>'+cards.join('')+
- '</main>'+(docs?'<p>Dokumentumok · várakozik '+s.documents_ready+' · intézkedés '+s.documents_action:'<p>Dokumentumállapot ismeretlen')+'<p>Kimerített e-mail feladatok · '+s.dead_email+'<p>Brevo-egyeztetések · '+s.brevo_pending+
+ '</main><p>Vendégkapu · '+(s.gateway_locked===true?'közvetlen hozzáférés lezárva':'P0 · lezárás nem igazolt')+'</p>'+(docs?'<p>Dokumentumok · várakozik '+s.documents_ready+' · intézkedés '+s.documents_action:'<p>Dokumentumállapot ismeretlen')+'<p>Kimerített e-mail feladatok · '+s.dead_email+'<p>Brevo-egyeztetések · '+s.brevo_pending+
  '<p>Tagsági ellenőrzések · '+s.reviews+'<p>Az archívum és a külső elérhetőség külön ellenőrzendő. Ez a nézet nem frissül automatikusan.</html>';
 }
 export function receipt(record){

@@ -11,6 +11,8 @@ Read all 335 lines of NELAVUDARI_infrastruktura_atadas_2026-12-30.md. Verified p
 
 4. 272711fa969f415f3a8d44e514783656199dc7d0 synced product 22. Actions start delays reported by GitHub. Added private monthly cost close with integer allocation, blocked gaps, warnings, pinned append-only corrections (trusted local storage, not tamper-proof, no provider credentials). Local 6/6 attribution and closing tests. net-at.cjs runs 72 AT 2026 scenarios. EUR 9144.02 monthly operating surplus models EUR 5000 monthly after tax and SVS under sole-trader assumptions, no other income. EUR 15 / 19 hypotheses only. Run node ops/infra/net-at.cjs. No prices or billing activated.
 
+5. Cost checkpoint 5588ab02014d355c61887d345ba99155e02c3a31. Product moved again to 0f86bfb5e92e36916ac7315518838c3672c0abd9. Copied all six changed paths unmodified after verifying common versions. Fresh temporary Pages package passes 27 mocked RPCs and 3 denials. Added real SQL challenge + German UI test through locked clone, device revoke/recover/logout, 30 waves × 8 metered calendar calls, and a pinned offline Docker workerd harness. Node boundary and cost suite 36/36 local. Dashboard now fails closed on missing gateway lock. Deadline checked before dispatcher invocation. Receipt reconciliation requires exact attempt, job, business and digest from trusted adapter. No actual provider or verified mailbox. Native workerd and DB tests require Actions, pending. See ops/infra/CONTINUITY-EDGE.md and RUNBOOK.md before any provider consideration.
+
 ---
 
 # NELAVUDARI · 2026-12-30 · HOLD real customers

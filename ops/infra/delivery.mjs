@@ -23,8 +23,12 @@ export function render(kind,data){
  fields.push('Rückfragen: '+line(data.contact));
  return Buffer.from(fields.join('\n')+'\n');
 }
-export async function enqueue(rpc,b,r,k,data){
+export async function enqueue(rpc,b,r,k,data,cutoff){
  const bytes=render(k,data);valid(bytes.length<=262144);
+ if(cutoff!==undefined){
+  valid(typeof cutoff==='string'&&new Date(cutoff).toISOString()===cutoff&&Date.parse(cutoff)>Date.now());
+  return rpc('nela_due',{b,r,k,d:'\\x'+bytes.toString('hex'),cutoff});
+ }
  return rpc('nela_enqueue',{b,r,k,d:'\\x'+bytes.toString('hex')});
 }
 // No recipient, address or transport comes from a browser. Only an independently
@@ -38,8 +42,12 @@ export async function drain(rpc,send,limit=10){
   const bytes=Buffer.from(job.body,'base64');
   valid(createHash('sha256').update(bytes).digest('hex')===job.digest);
   let outcome='unknown',evidence=null;
+  if(job.deadline!==undefined&&job.deadline!=='infinity'&&!(Date.parse(job.deadline)>Date.now())){
+   valid(await rpc('nela_finish',{j:job.id,l:job.lease,outcome:'unknown',evidence:null})===true);
+   break;
+  }
   try{
-   const r=await send({id:job.id,lease:job.lease,content:bytes});
+   const r=await send({id:job.id,lease:job.lease,content:bytes,...(job.deadline&&job.deadline!=='infinity'?{deadline:job.deadline}:{})});
    if(r?.status==='accepted'&&r.evidence){outcome='accepted';evidence=r.evidence}
    if(r?.status==='definitely-rejected')outcome='rejected';
   }catch{}
@@ -66,4 +74,17 @@ export async function suppress(inbox,provider,key,lookup,rpc){
   }
  }
  return count;
+}
+
+// lookup is a private adapter for an authenticated provider statement, never a guest callback.
+// An absent result does not prove rejection. Correlate immutable job + content + tenant + attempt.
+export async function resolveReview(rpc,job,lookup){
+ const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
+ valid(job.status==='review'&&uuid(job.id)&&uuid(job.business)&&uuid(job.attempt)&&/^[a-f0-9]{64}$/.test(job.digest));
+ const rows=await lookup(job.id,job.attempt);
+ if(!Array.isArray(rows)||rows.length!==1)return false;
+ const row=rows[0];
+ if(!row||row.id!==job.id||row.digest!==job.digest||row.business!==job.business||
+   row.attempt!==job.attempt||!uuid(row.evidence)||!['accepted','definitely-rejected'].includes(row.status))return false;
+ return await rpc('nela_resolve',{j:job.id,evidence:row.evidence,accepted:row.status==='accepted'})===true;
 }

@@ -42,4 +42,4 @@ bash ops/infra/edge-build.sh "$tmp/cloud"
 node ops/infra/wake.test.mjs
 
 node ops/infra/net-at.cjs >/dev/null
-node --test ops/infra/close.test.cjs
+node --test ops/infra/close.test.cjs ops/infra/resilience.test.mjs

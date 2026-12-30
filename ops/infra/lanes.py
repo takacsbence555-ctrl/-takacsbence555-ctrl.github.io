@@ -133,8 +133,12 @@ try:
     scale(sql,a,b)
     close(sql)
     from loopback import run
-    run(name)
+    account=sql("""insert into public.customers(business_id,display_name,email)
+        select id,'QA isolated device','qa-device@example.invalid' from public.businesses where public_slug='demo-beauty'
+        returning business_id||'|'||id""")
+    run(name,account)
     sql((root/'ops/infra/identity_ci.sql').read_text())
     print('PASS synthetic customer token insufficient, one-use code, history logout and replay denial')
+    subprocess.run([sys.executable,str(root/'ops/infra/workerd-ci.py')],check=True)
 finally:
     db(['dropdb','-U','postgres',name])

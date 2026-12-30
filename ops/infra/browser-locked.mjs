@@ -20,8 +20,8 @@ globalThis.fetch=async(url,options)=>{
  if(!r.ok)console.error('DB refused',name,r.status);
  return r;
 };
-function invoke(fn,params){
- const req=new Request(api,{method:'POST',headers:{origin:env.APP_ORIGIN,'cf-connecting-ip':'192.0.2.114','content-type':'application/json'},body:JSON.stringify({fn,params})});
+function invoke(fn,params,ip='192.0.2.114'){
+ const req=new Request(api,{method:'POST',headers:{origin:env.APP_ORIGIN,'cf-connecting-ip':ip,'content-type':'application/json'},body:JSON.stringify({fn,params})});
  req.cf={};
  return edge.fetch(req,env);
 }
@@ -41,6 +41,80 @@ async function choose(page,info){await press(page.locator('.service-list button'
  await expect(page.locator('#booking .slot-grid')).not.toContainText('Loading available times');if(await page.locator('#booking .slot-grid button[data-time]').count()){const slot=page.locator('#booking .slot-grid button[data-time]').first(),time=await slot.getAttribute('data-time');
  await press(slot,info);
  await expect(page.locator('#sumTime')).toContainText(time);return;}}throw new Error('No future demo availability');}
+async function sustained(){
+ const calendars=[];
+ for(const slug of ['demo-beauty','demo-nails']){
+  const c=await (await invoke('get_public_booking_catalog',{p_business_slug:slug})).json();
+  assert.ok(c.business.calendar_window);
+  calendars.push({p_business_slug:slug,p_service_slug:c.services[0].public_slug,p_staff_slug:c.staff[0].public_slug,
+    p_date:new Date(Date.now()+2*86400000).toISOString().slice(0,10),p_local:false});
+ }
+ const start=performance.now(),latency=[];
+ let rows=0,bytes=0;
+ for(let wave=0;wave<30;wave++){
+  await Promise.all(Array.from({length:8},async(_,i)=>{
+   const t=performance.now();
+   const res=await invoke('calendar_window',calendars[i%2],'198.51.100.'+(1+wave*8+i));
+   assert.equal(res.status,200);
+   const payload=await res.text();
+   latency.push(performance.now()-t);
+   const slots=JSON.parse(payload);
+   assert.ok(Array.isArray(slots));
+   rows+=slots.length;bytes+=Buffer.byteLength(payload);
+  }));
+  await new Promise(resolve=>setTimeout(resolve,Math.max(0,start+(wave+1)*1000-performance.now())));
+ }
+ assert.ok(rows>0);
+ latency.sort((a,b)=>a-b);
+ console.log('PASS 240 real locked calendar queries, 2 salons, 8 clients per wave',JSON.stringify({
+  rows,bytes,elapsedMs:Math.round(performance.now()-start),p95:Math.round(latency[227]),p99:Math.round(latency[237])}));
+}
+// Server fixture only. Never make the issuer available on the guest endpoint.
+async function accountJourney(page){
+ const [p_business,p_customer]=(await import('node:fs')).readFileSync(0,'utf8').trim().split('|');
+ const issue=async p_purpose=>{
+  const r=await globalThis.fetch(db+'/rest/v1/rpc/issue_customer_challenge',{method:'POST',
+   headers:{authorization:'Bearer '+service,'content-type':'application/json'},
+   body:JSON.stringify({p_business,p_customer,p_verified_email:'qa-device@example.invalid',p_purpose})});
+  assert.equal(r.status,200);return r.json();
+ };
+ const salon='demo-beauty';
+ const op=p=>invoke('customer_access',{p});
+ assert.equal((await invoke('issue_customer_challenge',{})).status,400);
+ const first=await op({op:'login',salon,code:await issue('login')});
+ assert.equal(first.status,200);
+ const previous=await first.json();
+ await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});
+ async function enter(action){
+  await page.goto('/?view=booking&salon=demo-beauty&account=1&lang=de');
+  await expect(page.locator('#customerAccount')).toHaveText('Kundenkonto');
+  await page.locator('#customerAccount').click();
+  const code=await issue(action);
+  await page.locator('#accountLogin input').fill(code);
+  const pending=page.waitForResponse(r=>r.url()===api&&r.request().method()==='POST'&&r.request().postDataJSON().params?.p?.op===action);
+  await page.locator('#accountLogin [value='+action+']').click();
+  const response=await pending;assert.equal(response.status(),200);
+  const key=await response.json();
+  await expect(page.locator('[data-list]')).toBeVisible();
+  assert.ok((await op({op:action,salon,code})).status!==200);
+  const saved=await page.evaluate(()=>JSON.stringify([location.href,localStorage,sessionStorage]));
+  assert.ok(!saved.includes(code)&&!saved.includes(key));
+  return key;
+ }
+ const current=await enter('login');
+ await page.locator('[data-list]').click();
+ await page.locator('#accountDevices section button').click();
+ await expect(page.locator('#accountDevices section p')).toHaveCount(1);
+ assert.ok(!(await op({op:'history',key:previous})).ok);
+ const recovered=await enter('recover');
+ assert.ok(!(await op({op:'history',key:current})).ok);
+ assert.ok((await op({op:'history',key:recovered})).ok);
+ page.once('dialog',d=>d.accept());
+ await page.locator('[data-end]').click();
+ await expect(page.locator('#drawer')).toBeHidden();
+ assert.ok(!(await op({op:'history',key:recovered})).ok);
+ console.log('PASS German account UI, synthetic verified-contact assumption, device revoke, recovery, global logout');
+}
 const browser=await chromium.launch();
 try{
  const info={project:{name:'desktop'}};
@@ -92,4 +166,6 @@ try{
  await page.reload();
  await expect(page.getByRole('heading',{name:'Booking cancelled.',exact:true})).toBeVisible();expect((await state(token)).status).toBe('cancelled');
  console.log('PASS Chromium -> edge handler -> locked PostgREST booking, refresh, reschedule and cancellation');
+ await accountJourney(page);
 }finally{await browser.close()}
+await sustained();
