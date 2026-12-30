@@ -123,5 +123,7 @@ try:
     from recovery_ops import rehearse
     rehearse(name)
     close(sql)
+    from loopback import run
+    run(name)
 finally:
     db(['dropdb','-U','postgres',name])

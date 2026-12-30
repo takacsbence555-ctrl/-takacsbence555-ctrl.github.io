@@ -1,3 +1,13 @@
+# NELAVUDARI · 2026-12-30 · HOLD real customers
+
+Recovered all 4950 lines of the 29 Dec handoff including the historical appendix. PR #10 c214a9c99818dc9edbed40588b6cf98a142b5615 passed 5 push and 3 PR runs. Actual infrastructure 848a3e91d14fd3e1a0fe9608b852dcf1d9f8ecd9 passed 52621919504 and 52621919412. Three commits ahead of d462299a07726f9fdb474c47f3e2cec5b67c3e69. No missing product delta at intake. No inferred credit for unpushed work. Keep the 21-step release.sha256 unchanged. No purchases, deploy, main merge, hosted migrations, live export, provider activation, external mail, founder secrets or customer data to AI. Read this section before the historical log.
+
+## Isolated HTTP checkpoint
+
+21/21 local hashes match. New loopback.py and loopback.mjs parse and compile. lanes.py now starts the existing PostgREST image on the locked disposable clone only. It tests a returning local user via GoTrue and Mailpit, a one-use link, anonymous and authenticated denials, and a calendar request through the guest handler with an injected loopback transport. No reachable hosted destination or provider credentials. Require the exact final Actions log before claiming PASS. The test is not a hosted browser or device test.
+
+---
+
 # NELAVUDARI · 2026-12-29 · HOLD
 
 Recovered PR 10 c214a9c99818dc9edbed40588b6cf98a142b5615 (8 successful Actions runs) and infra d462299a07726f9fdb474c47f3e2cec5b67c3e69 (2 successful). No later commits at intake. Previous unpushed workspace unavailable. Verified all five changed files matched d1c174cc before substituting the exact product blobs. No product history or migration edits. Require both CI runs for this overlay. Follow the Dec 29 section in RUNBOOK.md. No provider traffic or release authorized.
