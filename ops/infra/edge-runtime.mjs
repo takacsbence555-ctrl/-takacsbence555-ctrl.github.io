@@ -1,7 +1,7 @@
 // Optional alternative adapter. No schedule registration or account changes.
 import gateway from './worker.mjs';
 import {due} from './edge.mjs';
-import {recurring,dispatch,health,webhook} from './scheduler.mjs';
+import {recurring,dispatch,health,webhook,consumeWake} from './scheduler.mjs';
 import {receive} from './functions/brevo.mjs';
 function config(e){
  if(e.NELA_EDGE!=='approved'||e.NELA_ENV!=='production'||
@@ -18,6 +18,11 @@ export default {
   if(u.pathname==='/api/brevo-events')return receive(req,e);
   if(u.pathname==='/api/resend-webhook')return u.search?deny():webhook(req,e);
   return gateway.fetch(req,e);
+ },
+ async queue(batch,env){
+  const e=config(env);
+  if(!e)throw Error('QUEUE_DISABLED');
+  return consumeWake(batch,e);
  },
  async scheduled(event,env){
   const e=config(env);

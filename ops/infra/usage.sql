@@ -99,4 +99,18 @@ begin
  execute format('grant execute on function %s to service_role',f);
  end loop;
 end $$;
+-- Count at most 1001 eligible hints. Delivery still requires all existing claim checks.
+create function public.nela_dispatch_depth() returns integer language sql security definer set search_path='' as $$
+ select count(*)::integer from (
+  select 1 from public.notification_queue q join kavelyq_private.communication_delivery c using(business_id)
+  where c.transactional_enabled and c.provider_verified and q.channel='email' and q.destination is not null
+   and q.template in ('booking_confirmation','booking_reminder','booking_cancelled')
+   and not exists(select from kavelyq_private.demo_businesses d where d.business_id=q.business_id)
+   and q.scheduled_for>now()-interval '24 hours' and q.scheduled_for<=now() and q.attempt_count<5
+   and (q.status='pending' or (q.status='failed' and coalesce(q.claimed_at,'epoch'::timestamptz)<now()-interval '10 minutes')
+   or (q.status='processing' and q.claimed_at<now()-interval '15 minutes')) limit 1001
+ ) hints
+$$;
+revoke all on function public.nela_dispatch_depth() from public,anon,authenticated;
+grant execute on function public.nela_dispatch_depth() to service_role;
 commit;

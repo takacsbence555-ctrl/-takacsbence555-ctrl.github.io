@@ -32,22 +32,17 @@ async function pulse(call,id,failed){
  const r=await call('https://hc-ping.com/'+id+(failed?'/fail':''),{method:'POST',body:''});
  if(!r.ok)stop();
 }
-export async function dispatch(env,net=fetch){
- if(env.NELA_SCHEDULE!=='approved')return off();
+function limit(env){
  if(!valid(env)||env.NOTIFICATIONS_ENABLED!=='true'||env.NOTIFICATIONS_PROVIDER_VERIFIED!=='true'||
  env.NOTIFICATIONS_WEBHOOK_ENABLED!=='true'||!env.RESEND_WEBHOOK_SECRET||!env.RESEND_API_KEY||
  !(env.NOTIFICATION_WORKER_SECRET?.length>=32))stop();
  const batch=env.NELA_DISPATCH_LIMIT??'1';
  if(typeof batch!=='string'||!/^([1-9]|10)$/.test(batch))stop();
- const deadline=AbortSignal.timeout(21000);
+ return Number(batch);
+}
+async function consume(env,net){
+ const batch=limit(env),deadline=AbortSignal.timeout(21000);
  const call=bounded(net,deadline);
- const alert=bounded(net,AbortSignal.timeout(25500));
- const id=env.DISPATCH_PULSE;
- if(!pulseId(id))stop();
- try{
-  const slot=await rpc(env,call,'nela_dispatch_slot');
-  if(slot===false)return off();
-  if(slot!==true)stop();
   for(let i=0;i<Number(batch);i++){
    deadline.throwIfAborted();
    const result=await runtime(env,call).worker(new Request('https://internal.invalid/worker',
@@ -57,6 +52,49 @@ export async function dispatch(env,net=fetch){
   if(summary.failed!==0||summary.unacknowledged!==0||summary.skipped!==0||summary.disabled!==false||![0,1].includes(summary.accepted))stop();
    if(!summary.accepted)break;
   }
+}
+function queued(e){
+ if(e.NELA_DELIVERY_MODE===undefined||e.NELA_DELIVERY_MODE==='inline')return false;
+ if(e.NELA_DELIVERY_MODE!=='queue'||e.NELA_CLOCK!=='edge'||e.NELA_EDGE!=='approved'||e.NELA_ENV!=='production'||
+  !/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(e.APP_ORIGIN)||typeof e.NELA_WAKE?.sendBatch!=='function'||
+  !/^[a-z0-9-]{1,63}$/.test(e.NELA_WAKE_NAME??''))stop();
+ return true;
+}
+// Queue contains only short-lived hints. SQL retains all jobs and controls eligibility.
+// Configure consumer batch size ONE, limited concurrency, bounded retries and a DLQ.
+export async function consumeWake(batch,e,net=fetch){
+ if(e.NELA_SCHEDULE!=='approved'||!pulseId(e.DISPATCH_PULSE)||!queued(e)||batch.queue!==e.NELA_WAKE_NAME||batch.messages?.length!==1)stop();
+ const msg=batch.messages[0],value=msg.body;
+ if(!Number.isSafeInteger(value)||value>Date.now()+30000)stop();
+ if(value<Date.now()-1200000){msg.ack();return}
+ try{
+  await consume(e,net);
+  msg.ack();
+ }catch{
+  msg.retry({delaySeconds:60});
+  await pulse(bounded(net,AbortSignal.timeout(3500)),e.DISPATCH_PULSE,true).catch(()=>{});
+ }
+}
+export async function dispatch(env,net=fetch){
+ if(env.NELA_SCHEDULE!=='approved')return off();
+ const batch=limit(env),fanout=queued(env);
+ const deadline=AbortSignal.timeout(21000);
+ const call=bounded(net,deadline);
+ const alert=bounded(net,AbortSignal.timeout(25500));
+ const id=env.DISPATCH_PULSE;
+ if(!pulseId(id))stop();
+ try{
+  const slot=await rpc(env,call,'nela_dispatch_slot');
+  if(slot===false)return off();
+  if(slot!==true)stop();
+  if(fanout){
+   const ready=await rpc(env,call,'nela_dispatch_depth');
+   if(!Number.isSafeInteger(ready)||ready<0||ready>1001)stop();
+   const n=Math.min(100,Math.ceil(ready/batch));
+   const stamp=Date.now();
+   if(n)await env.NELA_WAKE.sendBatch(Array.from({length:n},(_,i)=>({body:stamp,delaySeconds:Math.floor(i*600/n)})));
+   if(ready>100*batch)stop();
+  }else await consume(env,call);
   await pulse(alert,id,false);
   return off();
  }catch{await pulse(alert,id,true).catch(()=>{});stop()}

@@ -39,3 +39,4 @@ node ops/infra/envelope.cjs
 node ops/infra/founder.cjs >/dev/null
 node --test ops/infra/attribute.test.cjs ops/infra/edge-runtime.test.mjs
 bash ops/infra/edge-build.sh "$tmp/cloud"
+node ops/infra/wake.test.mjs

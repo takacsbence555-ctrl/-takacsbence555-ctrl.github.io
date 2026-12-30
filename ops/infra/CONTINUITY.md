@@ -18,6 +18,10 @@ Run node --test ops/infra/attribute.test.cjs and node ops/infra/founder.cjs. Loc
 
 See CONTINUITY-EDGE.md. 29/29 local Node tests and both offline staged clients passed 27 guest calls and three negative paths each. Real providers, edge runtime and billing remain untested. Existing scheduler can process a bounded sequential group, default 1, no new clock. Synthetic test fixed by adding missing test-only management field. Corrected the meter to ignore the terminal five-attempt sentinel and block cross-tenant references at lease. Recheck latest CI before acceptance. If a parent run was cancelled, rely only on the newest complete run. Preserve recipient approval and do not claim high-volume delivery capacity. Founder recovery remains private and unverified. Keep product contracts unchanged.
 
+## Queue capacity checkpoint · follows 1ffb813f0b3c436fca6ce894e48316fefb78f375
+
+The optional queue uses the existing dispatch slot. No new clock, provider, credentials or bindings. See CONTINUITY-EDGE.md amendment. Local test node ops/infra/wake.test.mjs 2 exercised 80000 synthetic acknowledgements with no real time delay, no mail and no cloud queue. 29/29 local controls, edge and attribution tests passed. SQL approval requires the new full CI, including loopback and usage. 96 x 100 x 10 is a theoretical daily upper bound only. Keep launch on HOLD. Updated cost model includes hints and queue CPU. 1000 salons x 15 EUR yields 10537 base or 5606 stress before personal taxes. Provider confirmation and real usage are still missing. Final verification procedure: read current branch SHA and both push runs, inspect job logs including PASS usage counters, PASS local GoTrue -> Mailpit and PASS isolated PostgREST. A cancelled ancestor or skipped leg is not acceptance. Reconcile hosted mail, owner recovery, real device, access scope, legal, billing and capacity separately.
+
 ---
 
 # NELAVUDARI · 2026-12-29 · HOLD

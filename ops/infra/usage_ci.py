@@ -9,6 +9,7 @@ def measure(sql,a,b):
     def report(x):return json.loads(rpc(f"nela_usage('{x}','{day}')"))
     def ingest(x,n,k='edge_cpu_ms'):
         return rpc(f"nela_usage_import('{x}','{day}','{k}',{n})")
+    assert 0<=int(rpc('nela_dispatch_depth()'))<=1001
     assert report(a)['measures']=={} and report(b)['measures']=={}
     assert ingest(a,-1)=='f' and ingest(a,1,'customer_email')=='f'
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -34,9 +35,9 @@ def measure(sql,a,b):
     sql(f"begin; select kavelyq_private.count_usage('{a}','booking_rows',1);rollback")
     assert 'booking_rows' not in report(a)['measures']
     assert sql("""select count(*) from pg_proc where pronamespace='public'::regnamespace
-      and proname in ('nela_metered_window','nela_usage','nela_usage_prune','nela_usage_import')
+      and proname in ('nela_metered_window','nela_usage','nela_usage_prune','nela_usage_import','nela_dispatch_depth')
       and prosecdef and has_function_privilege('service_role',oid,'execute')
-      and not has_function_privilege('anon',oid,'execute') and not has_function_privilege('authenticated',oid,'execute')""")=='4'
+      and not has_function_privilege('anon',oid,'execute') and not has_function_privilege('authenticated',oid,'execute')""")=='5'
     sql(f"insert into kavelyq_private.usage_meter values('{b}',date '2001-01-01','stored_bytes',100)")
     assert rpc('nela_usage_prune()')=='1' and rpc('nela_usage_prune()')=='0'
     print('PASS usage counters, two businesses, 64 concurrent imports, rollback, private grants and bounded expiry')
