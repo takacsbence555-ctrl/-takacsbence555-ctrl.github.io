@@ -113,3 +113,19 @@ try:
 finally:
     sql(f"delete from public.bookings where business_id='{biz}' and id='{booking}';update public.businesses set currency='{previous_currency}' where id='{biz}'")
 print('PASS 12 independent sandbox retries, one stable document and one cent')
+
+# One-time account exchange with no booking, no delivery and no external identities.
+contact=sql(f"""insert into public.customers(business_id,display_name,email) values
+ ('{biz}','Session fixture','device-test@example.invalid') returning id;""").splitlines()[0]
+try:
+    code=sql(f"select public.issue_customer_challenge('{biz}','{contact}','device-test@example.invalid','login')")
+    def exchange(_):
+        return sql(f"""do $race$ begin
+          perform public.customer_access(jsonb_build_object('op','login','salon',(select public_slug from public.businesses where id='{biz}'),'code','{code}'));
+        exception when raise_exception then if sqlerrm<>'DENIED' then raise;end if; end $race$;""")
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(exchange,range(12)))
+    assert sql(f"select count(*) from kavelyq_private.customer_device where customer='{contact}' and purpose='device'")=='1'
+finally:
+    sql(f"delete from public.customers where id='{contact}'")
+print('PASS independent account parallel exchange, one persisted device')

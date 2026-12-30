@@ -1,6 +1,6 @@
 begin;
 do $test$
-declare saved_price int;b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;ticket uuid; room_id uuid; second_ticket uuid;other_staff uuid;cap uuid;visit_data jsonb;
+declare first_device uuid;second_device uuid;saved_price int;b uuid;u uuid;st uuid;sv uuid;cust uuid;bk uuid;tok uuid;item uuid;site uuid;v uuid;foreign_item uuid; payload jsonb;worker uuid;dest uuid; business_slug text; employee_slug text; service_slug text; chosen jsonb;ticket uuid; room_id uuid; second_ticket uuid;other_staff uuid;cap uuid;visit_data jsonb;
 begin
  select m.business_id,m.user_id,s.id,d.id into strict b,u,st,sv from public.business_members m join public.staff s on s.business_id=m.business_id join public.services d on d.business_id=m.business_id where m.role='owner' and not exists(select from kavelyq_private.resources where business_id=m.business_id) and not exists(select from kavelyq_private.test_ledger l where l.business_id=m.business_id) and (select count(*) from public.business_members mb where mb.user_id=m.user_id and mb.role in ('owner','manager'))=1 and kavelyq_private.business_accepts_live_operations(m.business_id) and not exists(select from kavelyq_private.material ma where ma.business_id=m.business_id) and exists(select from public.staff_services ss where ss.staff_id=s.id and ss.service_id=d.id) and s.active and d.active and not exists(select from kavelyq_private.demo_businesses where business_id=m.business_id) order by m.business_id,s.id,d.id limit 1;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
@@ -378,6 +378,34 @@ begin
  update public.customers set email='new-inbox@example.invalid' where id=cust;
  assert not exists(select from kavelyq_private.customer_link where customer=cust);
  begin perform public.customer_access(jsonb_build_object('op','history','key',cap));raise exception 'old identity';exception when raise_exception then assert sqlerrm='DENIED';end;
+ -- Independent account access after verified contact proof, no booking link.
+ assert not has_function_privilege('anon','public.issue_customer_challenge(uuid,uuid,text,text)','execute');
+ assert not has_function_privilege('authenticated','public.issue_customer_challenge(uuid,uuid,text,text)','execute');
+ assert not has_table_privilege('authenticated','kavelyq_private.customer_device','select');
+ begin perform public.issue_customer_challenge(b,cust,'wrong@example.invalid','login');raise exception 'wrong inbox';exception when raise_exception then assert sqlerrm='DENIED';end;
+ cap:=public.issue_customer_challenge(b,cust,'new-inbox@example.invalid','login');
+ payload:=jsonb_build_object('op','login','salon',business_slug,'code',cap);
+ begin perform public.customer_access(payload||'{"salon":"incorrect-tenant"}'::jsonb);raise exception 'tenant';exception when raise_exception then assert sqlerrm='DENIED';end;
+ begin perform public.customer_access(payload||'{"op":"recover"}'::jsonb);raise exception 'purpose';exception when raise_exception then assert sqlerrm='DENIED';end;
+ first_device:=(public.customer_access(payload)#>>'{}')::uuid;
+ begin perform public.customer_access(payload);raise exception 'replay';exception when raise_exception then assert sqlerrm='DENIED';end;
+ assert jsonb_array_length(public.customer_access(jsonb_build_object('op','history','key',first_device))->'rows')>0;
+ cap:=public.issue_customer_challenge(b,cust,'new-inbox@example.invalid','login');
+ second_device:=(public.customer_access(jsonb_build_object('op','login','code',cap,'salon',business_slug))#>>'{}')::uuid;
+ chosen:=public.customer_access(jsonb_build_object('op','devices','key',second_device));
+ assert jsonb_array_length(chosen)=2 and not (chosen->0 ? 'digest');
+ perform public.customer_access(jsonb_build_object('op','revoke_device','key',second_device,'id',(select e->>'id' from jsonb_array_elements(chosen) e where e->>'current'='false')));
+ begin perform public.customer_access(jsonb_build_object('op','history','key',first_device));raise exception 'revoked';exception when raise_exception then assert sqlerrm='DENIED';end;
+ cap:=public.issue_customer_challenge(b,cust,'new-inbox@example.invalid','recover');
+ first_device:=(public.customer_access(jsonb_build_object('op','recover','code',cap,'salon',business_slug))#>>'{}')::uuid;
+ begin perform public.customer_access(jsonb_build_object('op','history','key',second_device));raise exception 'pre-recovery';exception when raise_exception then assert sqlerrm='DENIED';end;
+ perform public.customer_access(jsonb_build_object('op','logout_all','key',first_device));
+ assert not exists(select from kavelyq_private.customer_device where customer=cust);
+ cap:=public.issue_customer_challenge(b,cust,'new-inbox@example.invalid','login');
+ update kavelyq_private.customer_device set expires=now()-interval '1 second' where customer=cust;
+ begin perform public.customer_access(jsonb_build_object('op','login','code',cap,'salon',business_slug));raise exception 'expired';exception when raise_exception then assert sqlerrm='DENIED';end;
+ update public.customers set email='second-inbox@example.invalid' where id=cust;
+ assert not exists(select from kavelyq_private.customer_device where customer=cust);
  update public.customers set marketing_consent=true where id=cust;
  cap:=(public.customer_desk(jsonb_build_object('op','stop_link','id',cust))#>>'{}')::uuid;
  execute 'set local role anon';

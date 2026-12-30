@@ -29,3 +29,4 @@ subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/nearby.pending.sql').read_bytes(),check=True)
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/calendar-window.pending.sql').read_bytes(),check=True)
 subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/sandbox-allocation.pending.sql').read_bytes(),check=True)
+subprocess.run(['docker','compose','-f',str(root/'audit/isolated/compose.yml'),'exec','-T','db','psql','-U','postgres','-v','ON_ERROR_STOP=1'],input=(root/'product/customer-sessions.pending.sql').read_bytes(),check=True)
