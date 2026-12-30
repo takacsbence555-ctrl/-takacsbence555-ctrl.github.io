@@ -67,6 +67,10 @@ export async function health(env,net=fetch){
    const removed=await rpc(env,call,'nela_prune');
    if(!Number.isSafeInteger(removed)||removed<0||removed>=5000)stop();
   }
+  if(env.NELA_USAGE_PRUNE==='approved'){
+   const count=await rpc(env,call,'nela_usage_prune');
+   if(!Number.isSafeInteger(count)||count<0||count>=5000)stop();
+  }
   if(report?.brevo_overdue!==false||!Array.isArray(report?.lanes)||report.lanes.length!==4||report.lanes.some(x=>x.failures!==0)||report.dead_email!==0)stop();
   if(data?.isolation!==true||data.stale!==false||data.unacknowledged!==false)stop();
   const now=Date.now(), snapshot=Date.parse(report.snapshot);

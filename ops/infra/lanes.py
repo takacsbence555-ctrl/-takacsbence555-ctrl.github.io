@@ -120,6 +120,8 @@ try:
     print('PASS 160 concurrent webhook attempts, one entry, 10001 synthetic ledger rows, ops role isolation')
     from gate_ci import exercise,close
     exercise(sql,a,b)
+    from usage_ci import measure
+    measure(sql,a,b)
     from recovery_ops import rehearse
     rehearse(name)
     close(sql)

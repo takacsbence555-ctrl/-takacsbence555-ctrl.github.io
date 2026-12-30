@@ -6,6 +6,10 @@ Recovered all 4950 lines of the 29 Dec handoff including the historical appendix
 
 21/21 local hashes match. New loopback.py and loopback.mjs parse and compile. lanes.py now starts the existing PostgREST image on the locked disposable clone only. It tests a returning local user via GoTrue and Mailpit, a one-use link, anonymous and authenticated denials, and a calendar request through the guest handler with an injected loopback transport. No reachable hosted destination or provider credentials. Require the exact final Actions log before claiming PASS. The test is not a hosted browser or device test.
 
+## Tenant usage checkpoint · follows 4c5087e4b6cf945cc2865009239f6b7464b05456
+
+Fresh CI clone only, after controls.sql run ops/infra/usage.sql. Not a product migration. NELA_USAGE=approved selects the metered calendar wrapper after normal quota admission. NELA_USAGE_PRUNE=approved adds up to 5000 expired daily records to the existing health tick with saturation alert. Both default off. Never set before schema acceptance. Record booking inserts, email attempt increments and model slot increments transactionally. Reuse usage_day for document attempts and bytes. Use service-only nela_usage with a server-resolved business UUID and UTC date. For provider metrics submit only verified tenant daily cumulative counters to nela_usage_import. Retry with same value is safe. Lower values are rejected. Corrections require manual reconciliation. Never use public input as attribution or treat telemetry as billable facts. Unknown usage is missing, never zero. Meter expiry at 35 days applies only to usage_meter when explicitly enabled. Reconcile before expiry. Parser checks, 22 local Node checks passed. Require final CI for SQL and HTTP.
+
 ---
 
 # NELAVUDARI · 2026-12-29 · HOLD

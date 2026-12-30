@@ -41,7 +41,7 @@ const part=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const data=part({alg:'HS256',typ:'JWT'})+'.'+part({role:'service_role',exp:Math.floor(Date.now()/1000)+180});
 const service=data+'.'+createHmac('sha256','isolated-ci-jwt-secret-never-used-in-production-20261016').update(data).digest('base64url');
 const db='https://lpnewhfsbpwyjgdpoxqj.supabase.co';
-const env={APP_ORIGIN:'https://qa.pages.dev',SUPABASE_URL:db,SUPABASE_SERVICE_ROLE_KEY:service,NELA_GUEST:'approved',GUEST_SCOPE_KEY:'x'.repeat(48)};
+const env={APP_ORIGIN:'https://qa.pages.dev',SUPABASE_URL:db,SUPABASE_SERVICE_ROLE_KEY:service,NELA_GUEST:'approved',NELA_USAGE:'approved',GUEST_SCOPE_KEY:'x'.repeat(48)};
 const params={p_business_slug:'x',p_staff_slug:'x',p_service_slug:'x',p_date:null,p_local:false};
 let ready=false;
 for(let n=0;n<40&&!ready;n++){
@@ -58,9 +58,9 @@ for(const token of [null,user]){
 let accepted=0;
 async function adapter(url,options){
  const name=url.split('/').pop();
- assert.ok(['nela_admit','calendar_window'].includes(name));
+ assert.ok(['nela_admit','nela_metered_window'].includes(name));
  assert.equal(url,db+'/rest/v1/rpc/'+name);
- if(name==='calendar_window')accepted++;
+ if(name==='nela_metered_window')accepted++;
  return local(13001,'/rpc/'+name,options);
 }
 const call=()=>guest(new Request('https://qa.invalid/api/guest',{method:'POST',headers:{origin:env.APP_ORIGIN,'content-type':'application/json'},

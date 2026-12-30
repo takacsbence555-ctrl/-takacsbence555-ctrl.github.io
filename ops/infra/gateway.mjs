@@ -50,7 +50,8 @@ export async function guest(req,e,ip,net=fetch){
   const p_scope=createHmac('sha256',e.GUEST_SCOPE_KEY).update(scope).digest('hex');
   const ok=await rpc(e,'nela_admit',{p_scope,p_lane:payload.fn==='calendar_window'?'calendar':rule.group},net);
   if(ok!==true)return reply(ok===false?429:503);
-  return reply(200,await rpc(e,payload.fn,payload.params,net));
+  const target=payload.fn==='calendar_window'&&e.NELA_USAGE==='approved'?'nela_metered_window':payload.fn;
+  return reply(200,await rpc(e,target,payload.params,net));
  }catch{return reply(503)}
 }
 export async function status(req,e,net=fetch){
