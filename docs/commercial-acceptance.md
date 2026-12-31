@@ -129,3 +129,9 @@ Only synthetic EUR. New sandbox_sale documents snapshot the effective booking-da
 - N / F — Test a non-demo catalog with ?view=booking&salon=demo-beauty&account=1&lang=de in isolated fixtures only. No account code in a URL. Customer account accepts an out-of-band verified challenge without an appointment. Device list reveals times and opaque device IDs only. Recovery requires confirmation, global logout revokes all history sessions and unused passes. No public challenge issuer. Provider proof and external delivery BLOCKED.
 - N / T — DE/EN selection, booking headings and navigation, guest history, balance labels, requests and session controls. Real Safari, all remaining text, localized policies and owner workflows pending.
 - N — Compare migration 22 and 27 guest signatures. Keep service-only issuance outside the guest allowlist. Check wrong purpose, salon mismatch, expiry, contact changes, revoke, replay and simultaneous exchange in isolated SQL.
+
+## 30 December · purchasing and billing checks
+
+- N — Supplier name summaries use the existing server suggestion after open orders. Round each line at thousandth-unit precision and aggregate cents exactly. Never place an order. Grouped labels are estimates, not payee identities. Untrusted values and duplicates suppress the summary.
+- N — 5,000 synthetic items, 50 supplier labels, fractional quantities, markup and zero-cost warnings. Exact appointment scenarios, including totals over the Number safe integer range. Owner planning panels support lang=de. Broader owner localization is incomplete.
+- N — Sandbox file-backed SQLite reopened after an interrupted insert. 20 clients across five businesses using one shared connection. Check same-key conflict, stale status, duplicate, price change and refund. No external service or launch approval.

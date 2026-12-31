@@ -32,7 +32,7 @@ async function billingEvent(raw,signature,{adapter,store,business,customer}){
  const revision=count(event.revision),amount=count(event.amountCents);
  if(event.kind==='paid'&&amount===0)throw Error('invalid amount');
  return store.transaction(business,async tx=>{
-  if(await tx.seen(event.id))return 'duplicate';
+  if(await tx.seen(event.id,{revision,status:states[event.kind],amountCents:amount}))return 'duplicate';
   const previous=await tx.current();
   if(previous&&revision<=previous.revision)return 'stale';
   if(previous?.status==='refunded'||(previous?.status==='cancelled'&&event.kind!=='refunded'))throw Error('terminal subscription');

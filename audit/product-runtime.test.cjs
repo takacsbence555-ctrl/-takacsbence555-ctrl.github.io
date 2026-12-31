@@ -51,3 +51,40 @@ test('timer cannot start without explicit verification and is stoppable',()=>{
  const stop=startDelivery({enabled:true,providerVerified:true},()=>a.fail('stopped'));
  stop();
 });
+test('independent subscription adapters serialize on the same connection and reject conflicting replays',async()=>{
+ const database=new DatabaseSync(':memory:');
+ try{
+  const open=(business,priceCents=1500,customer='test')=>sandbox({database,business,customer,priceCents});
+  const clients=Array.from({length:20},(_,i)=>open('salon-'+(i%5)));
+  const results=await Promise.all(clients.map(x=>x.simulate('paid',1,'receipt')));
+  a.equal(results.filter(r=>r==='recorded').length,5);
+  a.equal(results.filter(r=>r==='duplicate').length,15);
+  for(const client of [open('salon-0',1900),open('salon-0',1500,'other')])
+   await a.rejects(client.simulate('paid',1,'receipt'),/conflict/);
+  await a.rejects(clients[0].simulate('cancelled',2,'receipt'),/conflict/);
+  await a.rejects(clients[0].simulate('paid',2,'receipt'),/conflict/);
+  await a.rejects(open('salon-0',1900).simulate('refunded',2,'refund'),/amount/);
+  a.equal(clients[0].history().length,1);
+  a.equal(await clients[0].simulate('refunded',2,'refund'),'recorded');
+ }finally{database.close();}
+});
+test('sandbox survives reopening an isolated database and rolls back an interrupted insert',async()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'nela-ledger-'));
+ const file=path.join(dir,'test.sqlite');
+ let db=new DatabaseSync(file);
+ const open=()=>sandbox({database:db,business:'salon',customer:'test',priceCents:1900});
+ try{
+  const client=open();
+  await client.simulate('paid',1,'first');
+  db.exec("CREATE TRIGGER reject_test AFTER INSERT ON simulated_invoices BEGIN SELECT RAISE(ABORT,'test interrupt'); END");
+  await a.rejects(client.simulate('failed',2,'retry'),/test interrupt/);
+  db.exec('DROP TRIGGER reject_test');
+  db.close();db=new DatabaseSync(file);
+  const resumed=open();
+  a.equal(resumed.history().length,1);
+  a.equal(await resumed.simulate('paid',1,'first'),'duplicate');
+  a.equal(await resumed.simulate('failed',2,'retry'),'recorded');
+  a.equal(resumed.history().length,2);
+ }finally{db.close();fs.rmSync(dir,{recursive:true,force:true});}
+});

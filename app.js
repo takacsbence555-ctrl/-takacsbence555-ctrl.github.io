@@ -2813,18 +2813,66 @@ document.addEventListener("keydown",e=>{const d=$("#drawer");if(!d||d.classList.
 // Real owner views never fall back to simulated business metrics or actions.
 let liveCalendarCache={key:null,rows:null,error:null},liveCalendarSequence=0;
 let liveCalendarView='day',liveCalendarDate=null,liveCalendarStaff='';
+function ownerGerman(){return new URLSearchParams(location.search).get('lang')==='de';}
+function exactOwnerMoney(cents){
+ if(typeof cents!=='bigint'){
+  if(!Number.isSafeInteger(cents))return '—';
+  cents=BigInt(cents);
+ }
+ if(cents<0n)return '—';
+ const fmt=new Intl.NumberFormat(ownerGerman()?'de-AT':'en-GB',{style:'currency',currency:ownerDashboardData?.business?.currency||'EUR',minimumFractionDigits:2,maximumFractionDigits:2});
+ return fmt.formatToParts(cents/100n).map(p=>p.type==='fraction'?String(cents%100n).padStart(2,'0'):p.value).join('');
+}
+function purchaseReview(materials){
+ const de=ownerGerman(),t=(en,german)=>de?german:en;
+ const groups=new Map(),items=new Set();
+ let total=0n,stock=0n,missing=0;
+ for(const m of materials){
+  if(!m.id||items.has(m.id)||!Number.isSafeInteger(m.cost)||m.cost<0||!Number.isSafeInteger(m.value)||m.value<0||
+     !Number.isFinite(m.suggested)||m.suggested<0||!/^\d+(?:\.\d{1,3})?$/.test(String(m.suggested))||
+     !Number.isSafeInteger(m.days)||m.days<0||typeof m.supplier!=='string'){
+    return '<p role="status">'+t('Check stock and cost data before estimating.','Prüfe Bestand und Kosten vor der Schätzung.')+'</p>';
+  }
+  items.add(m.id);stock+=BigInt(m.value);
+  if(!m.suggested)continue;
+  const [whole,fraction='']=String(m.suggested).split('.');
+  const units=BigInt(whole)*1000n+BigInt(fraction.padEnd(3,'0'));
+  const line=(units*BigInt(m.cost)+500n)/1000n;
+  const g=groups.get(m.supplier)||{count:0,days:0,cents:0n,pending:0};
+  g.count++;g.days=Math.max(g.days,m.days);g.cents+=line;total+=line;
+  if(!m.cost)missing++;
+  if(m.order)g.pending++;
+  groups.set(m.supplier,g);
+ }
+ const price=n=>escLive(exactOwnerMoney(n));
+ const rows=[...groups].sort((a,b)=>b[1].days-a[1].days||a[0].localeCompare(b[0]));
+ return '<h3>'+t('Purchasing outlook','Einkaufsvorschau')+'</h3><p>'+
+  t('Standard stock value','Bestandswert zu Standardkosten')+' · '+price(stock)+' · '+
+  t('Additional estimated cost','Geschätzter Zusatzbedarf')+' '+price(total)+' · '+t('Zero-cost lines to check','Positionen ohne Kosten prüfen')+' '+missing+'</p><p>'+
+  t('Grouped by supplier name. Based on 30-day usage, target and lead time, after open orders. Rounded per item. No purchase placed.',
+    'Nach Lieferantenname gruppiert. Grundlage sind 30 Tage Verbrauch, Zielbestand und Lieferzeit abzüglich offener Bestellungen. Je Artikel gerundet. Keine Bestellung ausgelöst.')+'</p>'+
+  rows.map(([name,g])=>'<p>'+escLive(name)+' · '+g.count+t(' items',' Artikel')+' · '+t('up to ','bis zu ')+g.days+t(' days',' Tage')+' · '+price(g.cents)+' · '+g.pending+t(' with an open order',' mit offener Bestellung')+'</p>').join('');
+}
 function planningPanel(id,d){
+ const de=ownerGerman();
  const metrics=KavelyqProduct.insights(d.bookings||[],ownerCrm||[]);
  const service=(d.services||[]).find(s=>Number(s.price_cents)>0);
  const value=metrics.bookedCents/100;
  const label=service?escLive(service.name):'Enter a service price';
  const price=service?Number(service.price_cents)/100:0;
- const fields={
+ const fields=de?{
+  goals:['Ziel für kommende Buchungen','Zielbetrag','Durchschnittlicher Preis pro Zusatztermin',0,price],
+  simulator:['Buchungsszenario','Zusätzliche Termine','Preis pro Termin',1,price],
+  inventory:['Bestand auffüllen','Aktueller Bestand','Zielbestand',0,0]
+ }[id]:{
   goals:['Target for upcoming bookings','Target value','Average additional service price',0,price],
   simulator:['Booking scenario','Additional appointments','Price per appointment',1,price],
   inventory:['Stock replenishment','Units on hand','Target units',0,0]
  }[id];
  const field=(title,n,index)=>'<label>'+title+'<input required type="number" min="0" max="10000000" step="'+(id==='inventory'?0.001:(id==='simulator'&&!index)?1:0.01)+'" value="'+n+'"></label>';
+ if(de)return '<section class="panel pilot-tool" lang="de-AT"><h2>'+fields[0]+'</h2><p>Speichere deine Eingaben unten. Beim Seitenwechsel gehen ungespeicherte Eingaben verloren.</p>'+
+ (id==='inventory'?'<p>Ein Artikel pro Berechnung. Es wird nichts bestellt.</p>':'<p>Kommende Buchungen mit Preis · '+escLive(exactOwnerMoney(metrics.bookedCents))+' · Fehlende Preise · '+Number(metrics.missingPrices)+'. Vor Kosten und bei vollständiger Teilnahme.</p>')+
+ field(fields[1],fields[3],0)+field(fields[2],fields[4],1)+'<output aria-live="polite"></output></section>';
  return '<section class="panel pilot-tool"><h2>'+fields[0]+'</h2><p>Save below to keep your inputs. Unsaved changes clear on navigation.</p>'+
  (id==='inventory'?'<p>Calculate one item at a time. No purchase will be placed.</p>':'<p>Known upcoming value: '+escLive(money(value))+'. Missing prices: '+Number(metrics.missingPrices)+'. Starting price: '+label+'. Assumes attendance, before costs.</p>')+
  field(fields[1],fields[3],0)+field(fields[2],fields[4],1)+'<output aria-live="polite"></output></section>';
@@ -2837,11 +2885,22 @@ function bindPlanningPanel(){
  const update=()=>{
   const x=a.valueAsNumber,y=b.valueAsNumber;
   const amount=Math.round(x*100),price=Math.round(y*100);
-  panel.querySelector('output').textContent=(!a.validity.valid||!b.validity.valid)?'Enter valid non-negative values.':
-   id==='inventory'?'Units to replenish: '+Number(Math.max(0,y-x).toFixed(3)):
-   !price?'Enter a positive service price.':
-   id==='goals'?'Additional appointments needed: '+Math.ceil(Math.max(0,amount-value)/price):
-   'Additional value: '+money(x*price/100)+' · Scenario total: '+money((value+x*price)/100);
+  const out=panel.querySelector('output'),de=ownerGerman(),t=(en,german)=>de?german:en;
+  if(!a.validity.valid||!b.validity.valid||!Number.isSafeInteger(price)||!Number.isSafeInteger(amount)){
+   out.textContent=t('Enter valid non-negative values.','Gib gültige, nicht negative Werte ein.');return;
+  }
+  if(id==='inventory'){
+   const needed=Math.max(0,Math.round(y*1000)-Math.round(x*1000))/1000;
+   out.textContent=t('Units to replenish: ','Nachzubestellende Menge · ')+(de?needed.toLocaleString('de-AT'):needed);return;
+  }
+  if(!price){out.textContent=t('Enter a positive service price.','Gib einen positiven Preis ein.');return;}
+  if(!Number.isSafeInteger(value)||value<0){out.textContent=t('Review booking totals.','Buchungssummen prüfen.');return;}
+  if(id==='goals'){
+   out.textContent=t('Additional appointments needed: ','Benötigte Zusatztermine · ')+Math.ceil(Math.max(0,amount-value)/price);return;
+  }
+  if(!Number.isSafeInteger(x)){out.textContent=t('Enter a whole number.','Gib eine ganze Zahl ein.');return;}
+  const extra=BigInt(x)*BigInt(price);
+  out.textContent=t('Additional value: ','Zusätzlicher Wert · ')+exactOwnerMoney(extra)+t(' · Scenario total: ',' · Gesamtwert · ')+exactOwnerMoney(BigInt(value)+extra);
  };
  panel.oninput=update;update();
 }
@@ -2896,10 +2955,10 @@ async function renderOperations(host,kind,items,active,reload){
     html+='<h3>Procurement · internal records only</h3><form>'+vendors+field('Business contact','contact','text','maxlength="160"')+field('Lead time in days','days','number','min="0" max="365"')+send('details','Update supplier')+'</form>';
     const inventory=stock.map(r=>option(r.id,r.label+' · '+(sites.find(s=>s.id===r.location)?.label||'Main salon')));
     if(stock.length)html+='<form>'+select('Material','id',inventory)+vendors+field('Permanent SKU','sku','text','maxlength="48"')+select('Unit','unit',['pcs','ml','g','kg','l'].map(u=>option(u,u)))+field('Standard cost per unit in cents','cost','number','min="0" max="100000000"')+send('material','Save material details')+'</form>';
-    html+='<p>Standard stock value · '+escLive(money(plus.materials.reduce((sum,m)=>sum+m.value,0)/100))+'</p>';
+    html+=purchaseReview(plus.materials);
     for(const m of plus.materials){
      const hidden='<input type="hidden" name="id" value="'+escLive(m.id)+'">';
-     html+='<h4>'+escLive(inventory.find(i=>i.id===m.id)?.name||m.label)+' · '+escLive(m.sku)+'</h4><p>'+escLive(m.supplier)+' · '+escLive(m.contact||'')+' · '+m.days+' days · '+escLive(money(m.value/100))+' · suggested order based on 30-day usage and target: '+m.suggested+' '+escLive(m.unit)+'</p>'+
+     html+='<h4>'+escLive(inventory.find(i=>i.id===m.id)?.name||m.label)+' · '+escLive(m.sku)+'</h4><p>'+escLive(m.supplier)+' · '+escLive(m.contact||'')+' · '+m.days+' days · '+escLive(exactOwnerMoney(m.value))+' · suggested order based on 30-day usage and target: '+m.suggested+' '+escLive(m.unit)+'</p>'+
       (m.order?'<form>'+hidden+'<input type="hidden" name="order" value="'+escLive(m.order)+'"><p>Open order · '+m.ordered+' '+escLive(m.unit)+'</p>'+send('accept','Receive order')+send('void','Void order')+'</form>':'<form>'+hidden+qty+send('order','Record purchase order')+'</form>')+
       m.recipes.map(r=>'<p>'+escLive(r.service)+' · '+r.units+' '+escLive(m.unit)+'</p>').join('')+
       (plus.services.length?'<form>'+hidden+select('Service','service',plus.services)+field('Units on completion · zero removes recipe','quantity','number','min="0" step="0.001"')+send('recipe','Save recipe')+'</form>':'');
@@ -3212,7 +3271,7 @@ async function bindSavedPanel(){
   const siteName=r=>sites.find(s=>s.id===r.location)?.label||'Current salon';
   const known=KavelyqProduct.insights(ownerDashboardData.bookings||[],ownerCrm||[]).bookedCents;
   const describe=r=>kind==='locations'?'Salon location':kind==='inventory'?r.amount+' on hand · target '+r.target+' · order '+Number(Math.max(0,r.target-r.amount).toFixed(3)):
-   kind==='goals'?'Target '+money(r.amount/100)+' · remaining '+money(Math.max(0,r.amount-known)/100)+' · appointments needed '+Math.ceil(Math.max(0,r.amount-known)/r.target):r.amount+' appointments · '+money(r.amount*r.target/100);
+   kind==='goals'?'Target '+money(r.amount/100)+' · remaining '+money(Math.max(0,r.amount-known)/100)+' · appointments needed '+Math.ceil(Math.max(0,r.amount-known)/r.target):r.amount+' appointments · '+(Number.isSafeInteger(r.amount)&&Number.isSafeInteger(r.target)?exactOwnerMoney(BigInt(r.amount)*BigInt(r.target)):'—');
   body.innerHTML='<p>'+(kind==='locations'?'Assign staff shifts below. Owner and manager access remains salon-wide.':'Set the values above, then save a named record. Goals use salon-wide bookings.')+'</p>'+
    '<label>Record name<input id="recordName" maxlength="80" autocomplete="off"></label>'+
    (['inventory','simulator'].includes(kind)?'<label>Location<select id="recordSite"><option value="">Current salon</option>'+sites.map(s=>'<option value="'+escLive(s.id)+'">'+escLive(s.label)+'</option>').join('')+'</select></label>':'')+
