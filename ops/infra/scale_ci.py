@@ -21,7 +21,11 @@ def exercise(sql,a,b):
     assert rpc(f"nela_reopen('{a}','{expiry}',gen_random_uuid())")=='f'
     assert rpc(f"nela_finish('{first}','{(x if x['id']==first else y)['lease']}','unknown',null)")=='t'
     assert rpc(f"nela_reopen('{a}','{first}',gen_random_uuid())")=='f'
-    assert rpc(f"nela_resolve('{first}',gen_random_uuid(),true)")=='t'
+    item=x if x['id']==first else y
+    def resolve(tenant,attempt):
+        return rpc(f"nela_review('{tenant}','{first}','{attempt}','{item['digest']}',gen_random_uuid(),true)")
+    assert resolve(b,item['lease'])=='f' and resolve(a,uuid.uuid4())=='f'
+    assert resolve(a,item['lease'])=='t' and resolve(a,item['lease'])=='f'
     dead=sql(f"select id from kavelyq_private.delivery_job where status='dead' and attempts=5 and business_id='{a}'")
     assert rpc(f"nela_reopen('{b}','{dead}',gen_random_uuid())")=='f'
     assert rpc(f"nela_reopen('{a}','{dead}',gen_random_uuid())")=='t'
@@ -37,9 +41,9 @@ def exercise(sql,a,b):
     assert out.count('allow')==6 and out.count('allow_warn')==3 and out.count('deny')==23
     assert sql("select count(*) from kavelyq_private.spend_ticket")=='10'
     assert sql("""select count(*) from pg_proc where pronamespace='public'::regnamespace
-      and proname in ('nela_due','nela_reopen','nela_reserve_cost') and prosecdef
+      and proname in ('nela_due','nela_reopen','nela_reserve_cost','nela_review') and prosecdef
       and has_function_privilege('service_role',oid,'execute') and not has_function_privilege('anon',oid,'execute')
-      and not has_function_privilege('authenticated',oid,'execute')""")=='3'
+      and not has_function_privilege('authenticated',oid,'execute')""")=='4'
     print('PASS 32 budget races, warning at 80%, exact cap, duplicate, no plan, ACL')
     def count(t):return int(sql(f"select coalesce(sum(amount),0) from kavelyq_private.usage_meter where business_id='{t}' and metric='edge_requests'"))
     base=[count(a),count(b)]

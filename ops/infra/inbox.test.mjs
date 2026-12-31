@@ -33,6 +33,10 @@ test('offline dashboard rejects stale, missing and sensitive output',()=>{
  const snapshot=new Date().toISOString();
  const s={snapshot,health:{isolation:true,stale:false,unacknowledged:false},dead_email:0,reviews:2,brevo_overdue:false,brevo_pending:1,
  lanes:['offers','campaigns','retention','renewals'].map(task=>({task,succeeded:snapshot,failures:0,error_code:'private@example.invalid'}))};
+ assert.match(dashboard(s),/P0/);
+ s.gateway_locked=true;
+ assert.match(dashboard(s),/Beavatkozás szükséges/);
+ s.documents_ready=0;s.documents_action=0;
  assert.match(dashboard(s),/Belső ellenőrzés rendben/);assert.doesNotMatch(dashboard(s),/@example/);
  s.lanes[0].failures=5;assert.match(dashboard(s),/Karantén/);
  assert.throws(()=>dashboard(s,Date.now()+700000));assert.throws(()=>dashboard({...s,lanes:[]}));

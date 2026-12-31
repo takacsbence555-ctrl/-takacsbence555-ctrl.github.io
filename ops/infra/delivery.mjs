@@ -86,5 +86,6 @@ export async function resolveReview(rpc,job,lookup){
  const row=rows[0];
  if(!row||row.id!==job.id||row.digest!==job.digest||row.business!==job.business||
    row.attempt!==job.attempt||!uuid(row.evidence)||!['accepted','definitely-rejected'].includes(row.status))return false;
- return await rpc('nela_resolve',{j:job.id,evidence:row.evidence,accepted:row.status==='accepted'})===true;
+ return await rpc('nela_review',{b:job.business,j:job.id,attempt_id:job.attempt,
+  content_hash:job.digest,proof:row.evidence,ok:row.status==='accepted'})===true;
 }

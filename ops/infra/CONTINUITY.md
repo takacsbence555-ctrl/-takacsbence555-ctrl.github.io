@@ -1,3 +1,9 @@
+# NELAVUDARI · 31 Dec 2026 · HOLD
+Product 0f86bfb5e92e36916ac7315518838c3672c0abd9 confirmed 8/8. Previous infrastructure f4c4e5f88f640e351fd78584dc96f9170c101952 regression passed, isolation 52848395286 failed before DB in stale inbox dashboard fixture. Recovered unsaved fair review and archive watcher changes. Dashboard test now explicitly covers incomplete and complete snapshots. New private review requires exact content, attempt, tenant and proof under lock. Independent backup metadata checker (stdin, no export, no connection or activated schedule). Recheck final runs before credit. No changes to recipient, production, accounts, external mail or payments.
+Local 41/41 Node, 3/3 backup watcher tests, 22 migration hashes verified.
+
+---
+
 # NELAVUDARI · 30 Dec 2026 · second infrastructure session · HOLD
 
 Read all 335 lines of NELAVUDARI_infrastruktura_atadas_2026-12-30.md. Verified product c214a9c99818dc9edbed40588b6cf98a142b5615 PR #10 8/8, infrastructure 09ce50a22475aa0fe0b83a988dcb6e15d4b200cb 2/2. All 21 migration digests match. No intervening product change. Continue on infrastructure only. Zero spend, no production or external account changes, no live export, mail, payments, AI data, secret access or recipient switch. Always verify final runs, not partial ancestor runs.

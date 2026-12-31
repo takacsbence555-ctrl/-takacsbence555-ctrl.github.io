@@ -8,7 +8,7 @@ diff -u <(find audit product -name "*.pending.sql" | LC_ALL=C sort) <(awk "{prin
 sha256sum -c ops/infra/{migrations,commerce}.sha256
 python3 -B ops/infra/check_ci.py
 python3 -B ops/infra/mail_test.py
-(cd ops/infra && python3 -B -m unittest test_vault test_archive)
+(cd ops/infra && python3 -B -m unittest test_vault test_archive test_archive_watch)
 node ops/infra/evidence.test.cjs
 node --test ops/infra/mail_drill.test.mjs ops/infra/inbox.test.mjs ops/infra/controls.test.mjs audit/{priority,notifications,notification-runtime,product-runtime}.test.cjs
 tmp=$(mktemp -d)

@@ -35,6 +35,6 @@ test('only one conclusive receipt for this attempt, business and content resolve
  for(const rows of [[],[match,match],...[{status:'timeout'},{business:randomUUID()},{digest:'0'.repeat(64)},{attempt:randomUUID()}].map(p=>[{...match,...p}])])
   a.equal(await resolveReview(()=>a.fail(),job,async()=>rows),false);
  for(const accepted of [true,false])a.ok(await resolveReview((name,args)=>{
-  a.equal(name,'nela_resolve');a.equal(args.accepted,accepted);return true;
+  a.equal(name,'nela_review');a.equal(args.ok,accepted);a.equal(args.attempt_id,job.attempt);return true;
  },job,async()=>[{...match,status:accepted?'accepted':'definitely-rejected'}]));
 });

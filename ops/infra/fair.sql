@@ -2,6 +2,8 @@
 begin;
 set local lock_timeout='3s';
 alter table kavelyq_private.delivery_job add column deadline timestamptz not null default 'infinity';
+alter table kavelyq_private.delivery_job add column last_attempt uuid;
+update kavelyq_private.delivery_job set last_attempt=lease where lease is not null;
 create index delivery_pending on kavelyq_private.delivery_job(business_id,deadline,due,id) where status='ready';
 create index delivery_expiry on kavelyq_private.delivery_job(deadline) where status='ready';
 create table kavelyq_private.delivery_turn(
@@ -59,7 +61,8 @@ begin
  where id=x.id returning * into x;
  insert into kavelyq_private.usage_day as u values(x.business_id,(now() at time zone 'UTC')::date,x.kind,1,octet_length(x.document))
  on conflict(business_id,day,kind) do update set attempts=u.attempts+1,bytes=u.bytes+excluded.bytes;
- return jsonb_build_object('id',x.id,'deadline',x.deadline,'lease',x.lease,'digest',encode(x.digest,'hex'),'body',encode(x.document,'base64'));
+ update kavelyq_private.delivery_job set last_attempt=x.lease where id=x.id;
+ return jsonb_build_object('id',x.id,'business',x.business_id,'deadline',x.deadline,'lease',x.lease,'digest',encode(x.digest,'hex'),'body',encode(x.document,'base64'));
 end $$;
 
 -- Only after reviewed evidence of definitive non-acceptance. Never re-open uncertain or expired jobs.
@@ -78,4 +81,25 @@ begin
 end $$;
 revoke all on function public.nela_due(uuid,uuid,text,bytea,timestamptz),public.nela_reopen(uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.nela_due(uuid,uuid,text,bytea,timestamptz),public.nela_reopen(uuid,uuid,uuid) to service_role;
+-- Bind delayed provider evidence to the exact review state under a row lock.
+create table kavelyq_private.delivery_proof(
+ evidence uuid primary key, job uuid not null references kavelyq_private.delivery_job on delete cascade,
+ attempt uuid unique not null, accepted boolean not null, recorded timestamptz not null default now());
+alter table kavelyq_private.delivery_proof enable row level security;
+revoke all on kavelyq_private.delivery_proof from public,anon,authenticated,service_role;
+create function public.nela_review(b uuid,j uuid,attempt_id uuid,content_hash text,proof uuid,ok boolean)
+returns boolean language plpgsql security definer set search_path='' as $
+begin
+ if proof is null or ok is null then return false;end if;
+ perform 1 from kavelyq_private.delivery_job x where x.id=j and x.business_id=b and x.status='review'
+ and x.last_attempt=attempt_id and encode(x.digest,'hex')=content_hash for update;
+ if not found then return false;end if;
+ insert into kavelyq_private.delivery_proof(evidence,job,attempt,accepted) values(proof,j,attempt_id,ok)
+ on conflict do nothing;
+ if not found then return false;end if;
+ if public.nela_resolve(j,proof,ok) is not true then raise exception 'REVIEW_CONFLICT';end if;
+ return true;
+end $;
+revoke all on function public.nela_review(uuid,uuid,uuid,text,uuid,boolean) from public,anon,authenticated;
+grant execute on function public.nela_review(uuid,uuid,uuid,text,uuid,boolean) to service_role;
 commit;
