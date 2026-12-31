@@ -12,6 +12,8 @@ Ops recovery now follows scale_ci so new proof, budget and single-use requeue da
 
 Run 52948590141 passed 22 ordered migrations and all 23 encrypted checkpoints, 40 owner journeys, product issuer, archive and restored quarantine. Optional fair.sql then failed due to duplicate delivery_pending index. Renamed it, repaired a separate SQL delimiter and added early regression checks. Native workerd smoke starts independently of the browser. Confirm latest Actions results before marking PASS.
 
+1d1f3b1e6de08c9790e42f1c1c6b616de0530aab run 52950980879 passed native workerd 1.20261223.1 in a network-disabled container, 30,000 SQL writes with 6 clients, 600 commits and 60 explicit rollbacks, fair delivery, review evidence, quota race, cap/receipts and encrypted recovery (17.206s synthetic). Failed before the browser because the disposable owner-only environment contains no hosted demo rows. Seed two independent QA catalogs with real calendar slots only on a locked qa_lanes clone, use a selected synthetic professional and run booking/account/load checks independently. Node and Python syntax verified. Pending final Actions results.
+
 ---
 
 # NELAVUDARI · 30 Dec 2026 · second infrastructure session · HOLD

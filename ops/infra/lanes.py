@@ -138,8 +138,10 @@ try:
         native_status=native.wait(timeout=180)
     close(sql)
     from loopback import run
+    sql((root/'ops/infra/booking_fixture.sql').read_text())
+    print('PASS two isolated booking catalogs and nonempty calendar windows')
     account=sql("""insert into public.customers(business_id,display_name,email)
-        select id,'QA isolated device','qa-device@example.invalid' from public.businesses where public_slug='demo-beauty'
+        select id,'QA isolated device','qa-device@example.invalid' from public.businesses where public_slug='qa-locked-beauty'
         returning business_id||'|'||id""")
     run(name,account)
     sql((root/'ops/infra/identity_ci.sql').read_text())

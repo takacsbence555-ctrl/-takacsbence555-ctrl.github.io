@@ -31,19 +31,19 @@ const state=async token=>{
  return r.json();
 };
 async function press(locator,info){if(info.project.name==='mobile')await locator.tap();else await locator.click();}
-async function booking(page,slug='demo-beauty'){await page.goto('/?view=booking&salon='+slug);
+async function booking(page,slug='qa-locked-beauty'){await page.goto('/?view=booking&lang=en&salon='+slug);
  await expect(page.locator('#bookingBackendStatus')).toHaveCount(0);
  await expect(page.locator('.service-list button').first()).toBeEnabled();
  await expect.poll(()=>page.locator('.service-list button').first().getAttribute('data-service')).not.toBe('Classic Cut');}
 async function choose(page,info){await press(page.locator('.service-list button').first(),info);
- await press(page.getByRole('button',{name:'First available Any available professional',exact:true}),info);
- const dates=page.locator('.date-strip button');for(let i=1;i<5;i++){await press(dates.nth(i),info);
+ await press(page.locator('.barber-grid [data-barber="QA Professional"]'),info);
+ const dates=page.locator('.date-strip button');for(let i=2;i<5;i++){await press(dates.nth(i),info);
  await expect(page.locator('#booking .slot-grid')).not.toContainText('Loading available times');if(await page.locator('#booking .slot-grid button[data-time]').count()){const slot=page.locator('#booking .slot-grid button[data-time]').first(),time=await slot.getAttribute('data-time');
  await press(slot,info);
  await expect(page.locator('#sumTime')).toContainText(time);return;}}throw new Error('No future demo availability');}
 async function sustained(){
  const calendars=[];
- for(const slug of ['demo-beauty','demo-nails']){
+ for(const slug of ['qa-locked-beauty','qa-locked-nails']){
   const c=await (await invoke('get_public_booking_catalog',{p_business_slug:slug})).json();
   assert.ok(c.business.calendar_window);
   calendars.push({p_business_slug:slug,p_service_slug:c.services[0].public_slug,p_staff_slug:c.staff[0].public_slug,
@@ -78,7 +78,7 @@ async function accountJourney(page){
    body:JSON.stringify({p_business,p_customer,p_verified_email:'qa-device@example.invalid',p_purpose})});
   assert.equal(r.status,200);return r.json();
  };
- const salon='demo-beauty';
+ const salon='qa-locked-beauty';
  const op=p=>invoke('customer_access',{p});
  assert.equal((await invoke('issue_customer_challenge',{})).status,400);
  const first=await op({op:'login',salon,code:await issue('login')});
@@ -86,7 +86,7 @@ async function accountJourney(page){
  const previous=await first.json();
  await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});
  async function enter(action){
-  await page.goto('/?view=booking&salon=demo-beauty&account=1&lang=de');
+  await page.goto('/?view=booking&salon=qa-locked-beauty&account=1&lang=de');
   await expect(page.locator('#customerAccount')).toHaveText('Kundenkonto');
   await page.locator('#customerAccount').click();
   const code=await issue(action);
@@ -135,8 +135,10 @@ try{
   if(!r.ok)console.error('Gateway refused',q.postDataJSON()?.fn,r.status);
   return route.fulfill({status:r.status,headers:Object.fromEntries(r.headers),body:await r.text()});
  });
+ const failures=[];
+ try{
  let token;
- await booking(page,info.project.name==='mobile'?'demo-nails':'demo-beauty');
+ await booking(page,info.project.name==='mobile'?'qa-locked-nails':'qa-locked-beauty');
  await choose(page,info);
  await page.getByRole('textbox',{name:'Name',exact:true}).fill('QA Browser '+info.project.name);
  await page.getByRole('textbox',{name:'Phone',exact:true}).fill('+43000'+Date.now().toString().slice(-9));
@@ -166,6 +168,8 @@ try{
  await page.reload();
  await expect(page.getByRole('heading',{name:'Booking cancelled.',exact:true})).toBeVisible();expect((await state(token)).status).toBe('cancelled');
  console.log('PASS Chromium -> edge handler -> locked PostgREST booking, refresh, reschedule and cancellation');
- await accountJourney(page);
+ }catch(err){console.error('Booking journey failed',err.name,err.stack.split('\n').filter(l=>l.includes('browser-locked.mjs')).slice(-2));failures.push('booking')}
+ try{await accountJourney(page)}catch(err){console.error('Account journey failed',err.name,err.stack.split('\n').filter(l=>l.includes('browser-locked.mjs')).slice(-2));failures.push('account')}
+ try{await sustained()}catch(err){console.error('Load failed',err.name,err.stack.split('\n').filter(l=>l.includes('browser-locked.mjs')).slice(-2));failures.push('load')}
+ assert.deepEqual(failures,[]);
 }finally{await browser.close()}
-await sustained();
