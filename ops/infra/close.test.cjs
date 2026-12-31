@@ -45,3 +45,15 @@ test('private append, stale writer refusal and corrupted ancestor',()=>{
   a.throws(()=>append(dir,f),/broken chain/);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
+test('zero-cost mapping changes are still recorded',()=>{
+ const f=fixture(),d=f.days[0],other='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+ f.budgets.set(other,100);
+ d.roster.push(other);
+ d.records.push({day:d.statement.day,business:other,measures:fill(0),documents:{}});
+ d.statement.cost=fill(0);
+ const previous=close(f);
+ d.records[0].measures=fill(0);
+ d.records[1].measures=fill(1);
+ const result=close({...f,reason:'mapping-fix',previous,expected:previous.hash});
+ a.equal(result.total,previous.total);a.notEqual(result.evidence[0],previous.evidence[0]);
+});

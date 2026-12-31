@@ -25,7 +25,9 @@ function close({month,days,budgets,previous=null,expected=null,reason='initial'}
   if(r.unassignedMicro)issues.add('unallocated-cost');
   total+=r.totalMicro;unallocated+=r.unassignedMicro;
   check(Number.isSafeInteger(total));
-  evidence.push(digest([d.statement,r]));
+  // Even zero-fee reattribution must change the daily evidence.
+  const inputs=d.records.map(({business,measures})=>[business,measures]).sort(([a],[b])=>a<b?-1:a>b?1:0);
+  evidence.push(digest([d.statement,r,inputs]));
   for(const row of r.rows)totals.set(row.business,(totals.get(row.business)||0)+row.costMicro);
  }
  const past=new Map((previous?.rows||[]).map(r=>[r.business,r.cost]));

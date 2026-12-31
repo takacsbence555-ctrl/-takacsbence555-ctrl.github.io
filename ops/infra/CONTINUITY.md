@@ -2,6 +2,10 @@
 Product 0f86bfb5e92e36916ac7315518838c3672c0abd9 confirmed 8/8. Previous infrastructure f4c4e5f88f640e351fd78584dc96f9170c101952 regression passed, isolation 52848395286 failed before DB in stale inbox dashboard fixture. Recovered unsaved fair review and archive watcher changes. Dashboard test now explicitly covers incomplete and complete snapshots. New private review requires exact content, attempt, tenant and proof under lock. Independent backup metadata checker (stdin, no export, no connection or activated schedule). Recheck final runs before credit. No changes to recipient, production, accounts, external mail or payments.
 Local 41/41 Node, 3/3 backup watcher tests, 22 migration hashes verified.
 
+47c6f3cd38d4b8fa48f192416ee927d23a6bb00b passed regression, isolated checks passed the old dashboard failure point. Compared 41 shared paths by blob id. Only isolated workflow and vercel.json intentionally differ. Product migration 22 and 40 owner journeys PASS in product run 52848067986. Do not infer joint CI from those results.
+
+Provider-day adapter validates trusted daily resource bindings across all 7 metrics, rejects client tenant labels and conflicting repeats, blocks missing contributions, accepts exact repeats. Monthly correction hash also covers zero-fee reattribution. Optional work adapter requires a successful budget ticket, uses a local fallback on denial. 46/46 local Node tests including 35000 synthetic meter readings. No provider access, active billing, live credentials or external activation. UTC daily evidence must be verified outside the adapter. Run node --test ops/infra/{attribute,provider-day,close}.test.cjs. Use a new private close directory for this evidence format.
+
 ---
 
 # NELAVUDARI · 30 Dec 2026 · second infrastructure session · HOLD
