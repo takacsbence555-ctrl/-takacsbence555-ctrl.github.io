@@ -14,6 +14,8 @@ Run 52948590141 passed 22 ordered migrations and all 23 encrypted checkpoints, 4
 
 1d1f3b1e6de08c9790e42f1c1c6b616de0530aab run 52950980879 passed native workerd 1.20261223.1 in a network-disabled container, 30,000 SQL writes with 6 clients, 600 commits and 60 explicit rollbacks, fair delivery, review evidence, quota race, cap/receipts and encrypted recovery (17.206s synthetic). Failed before the browser because the disposable owner-only environment contains no hosted demo rows. Seed two independent QA catalogs with real calendar slots only on a locked qa_lanes clone, use a selected synthetic professional and run booking/account/load checks independently. Node and Python syntax verified. Pending final Actions results.
 
+1db1a6f2bcbd60ac022581f682ca502cff2d3f08 CI 52953661788 passed locked Chromium create, reload, move and cancel, local GoTrue global refresh revocation and same-identity recovery, native workerd, 240 real locked calendar requests over 30s with 42000 slots, 5880240 payload bytes, p95 134 ms, p99 158 ms. Device revoke passed. German recovery test timed out because the test did not explicitly approve the recovery confirmation. Only accept that specific German dialog in the isolated browser test. No production changes. Require the next joint run for final acceptance.
+
 ---
 
 # NELAVUDARI · 30 Dec 2026 · second infrastructure session · HOLD

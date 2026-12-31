@@ -92,6 +92,10 @@ async function accountJourney(page){
   const code=await issue(action);
   await page.locator('#accountLogin input').fill(code);
   const pending=page.waitForResponse(r=>r.url()===api&&r.request().method()==='POST'&&r.request().postDataJSON().params?.p?.op===action);
+  if(action==='recover')page.once('dialog',async dialog=>{
+   if(dialog.type()==='confirm'&&dialog.message()==='Alle anderen Kontositzungen beenden?')await dialog.accept();
+   else await dialog.dismiss();
+  });
   await page.locator('#accountLogin [value='+action+']').click();
   const response=await pending;assert.equal(response.status(),200);
   const key=await response.json();
