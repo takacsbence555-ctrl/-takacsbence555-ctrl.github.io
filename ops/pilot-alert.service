@@ -1,0 +1,5 @@
+[Unit]
+Description=Local pilot alarm
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/wall "NELAVUDARI pilot alarm. Check journalctl -u pilot-watch.service immediately. Suspend intake for P0."

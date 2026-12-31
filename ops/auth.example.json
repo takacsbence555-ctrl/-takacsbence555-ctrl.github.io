@@ -1,0 +1,23 @@
+{
+  "provider": "resend",
+  "origin": "https://replace-me.netlify.app/",
+  "callback": "https://replace-me.netlify.app/?view=hq",
+  "port": 465,
+  "host": "smtp.resend.com",
+  "tls": "SMTPS",
+  "senderVerified": false,
+  "dpaReviewed": false,
+  "trackingOff": false,
+  "signupDisabled": false,
+  "inviteConsumed": false,
+  "delivery": false,
+  "dkimAligned": false,
+  "unknownDenied": false,
+  "correctTenant": false,
+  "replayDenied": false,
+  "expiredDenied": false,
+  "sessionCleared": false,
+  "iosSafari": false,
+  "redirectRestricted": false,
+  "noSecretsLogged": false
+}
