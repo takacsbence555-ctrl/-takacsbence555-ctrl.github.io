@@ -15,5 +15,6 @@ def run(name,account):
             subprocess.run(['docker','run','-i','--rm','--ipc=host','--network=host','-v',str(root)+':/work:ro',
                 '-v',stage+'/pkg/app/pilot-dist:/site:ro','-w','/work','mcr.microsoft.com/playwright:v1.64.1-noble',
                 'node','ops/infra/browser-locked.mjs'],input=account.encode(),check=True,timeout=160)
+        subprocess.run(['node',str(root/'ops/infra/fleet.mjs')],check=True,timeout=260)
     finally:
         subprocess.run(['docker','rm','-f',name],check=True,timeout=30)

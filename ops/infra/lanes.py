@@ -151,7 +151,10 @@ try:
         insert into kavelyq_private.proven_contact(business_id,customer_id,subject_id,evidence,valid_until)
          select c.business_id,c.id,u.id,gen_random_uuid(),now()+interval '1 hour' from contact c,auth.users u
          where u.email='allowed@example.invalid'""")
+    sql((root/'ops/infra/fleet.sql').read_text())
     run(name,account)
+    sql((root/'ops/infra/fleet_verify.sql').read_text())
+    print('PASS 60 unique committed bookings, one event each, prepare replay, hold, address change and uncertain review')
     sql((root/'ops/infra/identity_ci.sql').read_text())
     print('PASS synthetic customer token insufficient, one-use code, history logout and replay denial')
     assert native_status==0,'native Worker smoke failed'

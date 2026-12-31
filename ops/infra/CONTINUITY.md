@@ -6,6 +6,8 @@ Batch 1 · Versioned optional v2 and private trusted-session adapter. Added roll
 
 Product moved to a8bbb50187d7086689c83a61eaf426bbe3d80a40. Copied all 7 shared changes without divergence or schema changes. Await combined runs.
 
+Batch 2 · ad9cdefbcfe1ac493e1e730f3cdfc50fe234bd27 precedes fleet CI. Added 60 temporary businesses, 180 staff, mixed shifts and durations, 120 one-second waves × 10 windows, concurrent same-slot calls, ignored acknowledgements, retry, injected transport loss, SQL counts and recipient checks. Synthetic only, require CI metrics. No provider access.
+
 ---
 
 # NELAVUDARI · 31 Dec 2026 · HOLD
