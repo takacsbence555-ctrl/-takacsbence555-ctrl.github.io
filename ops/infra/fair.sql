@@ -4,7 +4,7 @@ set local lock_timeout='3s';
 alter table kavelyq_private.delivery_job add column deadline timestamptz not null default 'infinity';
 alter table kavelyq_private.delivery_job add column last_attempt uuid;
 update kavelyq_private.delivery_job set last_attempt=lease where lease is not null;
-create index delivery_pending on kavelyq_private.delivery_job(business_id,deadline,due,id) where status='ready';
+create index delivery_pending_by_tenant on kavelyq_private.delivery_job(business_id,deadline,due,id) where status='ready';
 create index delivery_expiry on kavelyq_private.delivery_job(deadline) where status='ready';
 create table kavelyq_private.delivery_turn(
  business_id uuid primary key references public.businesses on delete cascade,
@@ -88,7 +88,7 @@ create table kavelyq_private.delivery_proof(
 alter table kavelyq_private.delivery_proof enable row level security;
 revoke all on kavelyq_private.delivery_proof from public,anon,authenticated,service_role;
 create function public.nela_review(b uuid,j uuid,attempt_id uuid,content_hash text,proof uuid,ok boolean)
-returns boolean language plpgsql security definer set search_path='' as $
+returns boolean language plpgsql security definer set search_path='' as $$ 
 begin
  if proof is null or ok is null then return false;end if;
  perform 1 from kavelyq_private.delivery_job x where x.id=j and x.business_id=b and x.status='review'
@@ -99,7 +99,7 @@ begin
  if not found then return false;end if;
  if public.nela_resolve(j,proof,ok) is not true then raise exception 'REVIEW_CONFLICT';end if;
  return true;
-end $;
+end $$;
 revoke all on function public.nela_review(uuid,uuid,uuid,text,uuid,boolean) from public,anon,authenticated;
 grant execute on function public.nela_review(uuid,uuid,uuid,text,uuid,boolean) to service_role;
 commit;

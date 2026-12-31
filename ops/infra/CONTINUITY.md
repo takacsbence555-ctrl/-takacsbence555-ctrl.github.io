@@ -10,6 +10,8 @@ Private reproduction, staging acceptance, receipt reconciliation, archive checks
 
 Ops recovery now follows scale_ci so new proof, budget and single-use requeue data are included. Require 4/4 uncertain leases quarantined on restore. Test fixture only. Python compiles. Native CI verification pending.
 
+Run 52948590141 passed 22 ordered migrations and all 23 encrypted checkpoints, 40 owner journeys, product issuer, archive and restored quarantine. Optional fair.sql then failed due to duplicate delivery_pending index. Renamed it, repaired a separate SQL delimiter and added early regression checks. Native workerd smoke starts independently of the browser. Confirm latest Actions results before marking PASS.
+
 ---
 
 # NELAVUDARI · 30 Dec 2026 · second infrastructure session · HOLD

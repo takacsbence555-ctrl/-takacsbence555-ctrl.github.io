@@ -127,10 +127,15 @@ try:
     exercise(sql,a,b)
     from usage_ci import measure
     measure(sql,a,b)
-    from scale_ci import exercise as scale
-    scale(sql,a,b)
-    from recovery_ops import rehearse
-    rehearse(name)
+    # The isolate has no database access and should report independently of browser failures.
+    native=subprocess.Popen([sys.executable,str(root/'ops/infra/workerd-ci.py')])
+    try:
+        from scale_ci import exercise as scale
+        scale(sql,a,b)
+        from recovery_ops import rehearse
+        rehearse(name)
+    finally:
+        native_status=native.wait(timeout=180)
     close(sql)
     from loopback import run
     account=sql("""insert into public.customers(business_id,display_name,email)
@@ -139,6 +144,6 @@ try:
     run(name,account)
     sql((root/'ops/infra/identity_ci.sql').read_text())
     print('PASS synthetic customer token insufficient, one-use code, history logout and replay denial')
-    subprocess.run([sys.executable,str(root/'ops/infra/workerd-ci.py')],check=True)
+    assert native_status==0,'native Worker smoke failed'
 finally:
     db(['dropdb','-U','postgres',name])
