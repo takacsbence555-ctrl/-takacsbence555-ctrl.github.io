@@ -9,7 +9,7 @@ def run(name,account):
         '-p','127.0.0.1:13001:3000','-e','PGRST_DB_URI=postgres://authenticator:ci-only-never-production@db:5432/'+name,'rest']
     subprocess.run(cmd,check=True,timeout=60)
     try:
-        subprocess.run(['node',str(root/'ops/infra/loopback.mjs')],check=True,timeout=100)
+        subprocess.run(['node',str(root/'ops/infra/loopback.mjs'),account.split('|')[0]],check=True,timeout=100)
         with tempfile.TemporaryDirectory() as stage:
             subprocess.run(['bash','ops/infra/edge-build.sh',stage+'/pkg'],cwd=root,check=True)
             subprocess.run(['docker','run','-i','--rm','--ipc=host','--network=host','-v',str(root)+':/work:ro',

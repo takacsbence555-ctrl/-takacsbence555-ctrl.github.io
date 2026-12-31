@@ -35,6 +35,7 @@ function localModel(request=fetch){
 }
 
 // Disposable local settlement ledger. Nothing in this module can move funds.
+const sandboxWriters=new WeakMap();
 function sandbox({business,customer,priceCents,database}){
  if(!business||!customer||!Number.isSafeInteger(priceCents)||priceCents<=0)throw Error('invalid subscription');
  const key=crypto.randomBytes(32);
@@ -48,23 +49,36 @@ function sandbox({business,customer,priceCents,database}){
   if(x.amountCents!==(['paid','refunded'].includes(x.kind)?priceCents:0))throw Error('unexpected amount');
   return x;
  }};
- let tail=Promise.resolve();
+ db.exec("CREATE INDEX IF NOT EXISTS simulated_charge_lookup ON simulated_invoices(business,customer,status,revision DESC)");
+ const byId=db.prepare('SELECT customer,revision,status,amount FROM simulated_invoices WHERE business=? AND id=?');
+ const latest=db.prepare('SELECT revision,status FROM simulated_invoices WHERE business=? AND customer=? ORDER BY revision DESC LIMIT 1');
+ const paid=db.prepare("SELECT amount FROM simulated_invoices WHERE business=? AND customer=? AND status='active' ORDER BY revision DESC LIMIT 1");
+ const insert=db.prepare('INSERT INTO simulated_invoices VALUES(?,?,?,?,?,?)');
  const store={mode:'sandbox',transaction(_,fn){
-  const job=tail.then(async()=>{
+  const job=(sandboxWriters.get(db)||Promise.resolve()).then(async()=>{
    db.exec('BEGIN IMMEDIATE');
    try{
-    const rows=history();
     const result=await fn({
-      seen:id=>rows.some(r=>r.id===id),current:()=>rows.at(-1),
+      seen:(id,expected)=>{
+       const previous=byId.get(business,id);
+       if(!previous)return false;
+       if(previous.customer!==customer||previous.revision!==expected.revision||
+          previous.status!==expected.status||previous.amount!==expected.amountCents)throw Error('event conflict');
+       return true;
+      },current:()=>latest.get(business,customer),
       record:r=>{
-       if(r.status==='refunded'&&!rows.some(x=>x.status==='active'))throw Error('no settled invoice');
-       db.prepare('INSERT INTO simulated_invoices VALUES(?,?,?,?,?,?)').run(business,customer,r.id,r.revision,r.status,r.amountCents);
+       if(r.status==='refunded'){
+        const original=paid.get(business,customer);
+        if(!original)throw Error('no settled invoice');
+        if(original.amount!==r.amountCents)throw Error('refund amount mismatch');
+       }
+       insert.run(business,customer,r.id,r.revision,r.status,r.amountCents);
       }
     });
     db.exec('COMMIT');return result;
    }catch(e){db.exec('ROLLBACK');throw e;}
   });
-  tail=job.catch(()=>{});return job;
+  sandboxWriters.set(db,job.catch(()=>{}));return job;
  }};
  const apply=(raw,sig)=>billingEvent(raw,sig,{business,customer,adapter,store});
  return {history,apply,simulate(kind,revision,id){

@@ -1,3 +1,13 @@
+# NELAVUDARI · 2026-12-31 · private infrastructure follow-up
+
+Baseline 0f86bfb5e92e36916ac7315518838c3672c0abd9 PR #10 open 8/8, 591fa5112e1a5df7e9328341c0728f6d3c7e0e06 2/2 (including 52955981109), 22 migration hashes and 23 encrypted checkpoints. 9ed42eb8c1e36f73189ffdccbdc802842fc03e3c adds only the prior report. Read both complete handoffs and all seven continuity references. Keep historical migration files and guest signatures unchanged. No spend, external transport, production changes, real credentials or recipient replacement. Real pilot HOLD and public launch NO-GO. Check the latest CI, not an ancestor.
+
+Batch 1 · Versioned optional v2 and private trusted-session adapter. Added rollback + repeated upgrade test with hash checks of five existing populations, proof binding, private event journal, recipient recheck and local Auth probe. No client-facing issuance or real address delivery. Session revocation flag and relationship in CI are fixtures. Local Node issuer and SQL preflight passed. Require isolated CI before acceptance.
+
+Product moved to a8bbb50187d7086689c83a61eaf426bbe3d80a40. Copied all 7 shared changes without divergence or schema changes. Await combined runs.
+
+---
+
 # NELAVUDARI · 31 Dec 2026 · HOLD
 Product 0f86bfb5e92e36916ac7315518838c3672c0abd9 confirmed 8/8. Previous infrastructure f4c4e5f88f640e351fd78584dc96f9170c101952 regression passed, isolation 52848395286 failed before DB in stale inbox dashboard fixture. Recovered unsaved fair review and archive watcher changes. Dashboard test now explicitly covers incomplete and complete snapshots. New private review requires exact content, attempt, tenant and proof under lock. Independent backup metadata checker (stdin, no export, no connection or activated schedule). Recheck final runs before credit. No changes to recipient, production, accounts, external mail or payments.
 Local 41/41 Node, 3/3 backup watcher tests, 22 migration hashes verified.

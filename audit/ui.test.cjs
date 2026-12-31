@@ -116,6 +116,32 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
  await test('sign out during held identity verification cannot restore onboarding or tokens',async()=>{const x=setup();await settle();x.w.__auditOwner();let release;x.w.fetch=async(u)=>u.endsWith('/user')?new Promise(r=>release=()=>r({ok:true,status:200,text:async()=>'{"id":"11111111-1111-4111-8111-111111111111"}'})):{ok:true,status:204,text:async()=>''};const pending=x.w.resumeOwnerSignIn();assert(!x.q('#ownerAuthCancel').classList.contains('hidden'));x.q('#ownerAuthCancel').click();release();await pending;assert(!x.q('#setupCreate'));assert(x.q('#ownerAuthCancel').classList.contains('hidden'));assert.equal(x.w.sessionStorage.getItem('kavelyq-owner-token'),null);x.dom.window.close()});
  await test('Owner callbacks discard guest-management and navigation query parameters',async()=>{const x=setup('https://kavelyq.test/?view=booking&manage=11111111-1111-4111-8111-111111111111&next=https://example.invalid#access_token=fixture&refresh_token=fixture');await settle();assert.equal(new URL(x.w.location.href).searchParams.has('manage'),false);assert.equal(new URL(x.w.location.href).searchParams.has('next'),false);assert(!x.q('#hq').classList.contains('hidden'));assert(x.q('#setupCreate'));x.dom.window.close()});
  await test('configured business legal links are visible without activating drafts or unsafe URL schemes',async()=>{const x=setup();await settle();assert(x.q('#bookingLegalLinks').hidden);x.w.renderBookingLegalLinks({privacy_url:'https://example.invalid/privacy',terms_url:'https://example.invalid/terms'});const links=x.qa('#bookingLegalLinks a');assert.equal(links.length,2);assert.equal(links[0].textContent,'Privacy policy');assert.equal(links[0].rel,'noopener noreferrer');assert.equal(links[0].target,'_blank');for(const value of ['javascript:alert(1)','data:text/html,test','http://example.invalid','https://user:password@example.invalid','/docs/launch/LEGAL_DRAFTS.md']){x.w.renderBookingLegalLinks({privacy_url:value});assert.equal(x.qa('#bookingLegalLinks a').length,0);assert(x.q('#bookingLegalLinks').hidden);}x.dom.window.close();});
+ await test('supplier projections use exact line cents, include open-order warnings and fail closed',async()=>{
+  const x=setup();await settle();x.w.__auditOwner();
+  const a={id:'a',supplier:'<img>',days:3,order:'one',cost:199,value:1200,suggested:1.5};
+  const b={...a,id:'b',days:4,order:null,cost:10,suggested:0.05};
+  const html=x.w.purchaseReview([a,b]);
+  assert.match(html,/€3\.00/);assert.match(html,/&lt;img&gt;.*2 items.*4 days.*1 with an open order/);
+  assert(!html.includes('<img>'));
+  for(const rows of [[a,a],[{...a,value:1e17}],[{...a,suggested:0.0001}],[{...b,cost:-1}]]){
+   assert.match(x.w.purchaseReview(rows),/Check stock/);
+  }
+  assert.match(x.w.purchaseReview([{...b,cost:0}]),/Zero-cost lines to check 1/);
+  const rows=Array.from({length:5000},(_,i)=>({...a,id:String(i),supplier:'supplier '+i%50}));
+  assert.match(x.w.purchaseReview(rows),/14,950\.00/);
+  x.w.close();
+ });
+ await test('owner calculator retains exact cents above the safe integer range and switches to German',async()=>{
+  const x=setup();await settle();x.w.__auditOwner();x.w.renderModule('simulator');
+  const [a,b]=x.qa('.pilot-tool input');
+  a.value=9999999;b.value=9999999.99;b.dispatchEvent(new x.w.Event('input',{bubbles:true}));
+  assert(x.q('.pilot-tool output').textContent.includes('99,999,989,900,000.01'),x.q('.pilot-tool output').textContent);
+  x.w.history.replaceState(null,'','/?lang=de');
+  x.w.renderModule('inventory');const inputs=x.qa('.pilot-tool input');
+  inputs[0].value=0.1;inputs[1].value=0.111;inputs[1].dispatchEvent(new x.w.Event('input',{bubbles:true}));
+  assert.match(x.q('.pilot-tool output').textContent,/Nachzubestellende Menge · 0,011/);
+  x.w.close();
+ });
  await test('all live pages have active navigation and recorded or local tools',async()=>{
   const x=setup();await settle();x.w.__auditOwner();
   const tabs=x.qa('#sideNav [data-module]');assert.equal(tabs.length,18);

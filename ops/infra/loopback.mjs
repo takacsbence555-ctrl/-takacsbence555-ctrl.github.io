@@ -15,7 +15,8 @@ const post=(port,path,data,token)=>local(port,path,{method:'POST',body:JSON.stri
  headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})}});
 const mail=async()=> (await (await local(8025,'/api/v1/messages')).json()).messages
  .filter(m=>m.To.some(t=>t.Address==='allowed@example.invalid')).map(m=>m.ID);
-async function signIn(){
+import {requestCode} from './issuer.mjs';
+async function signIn(onVerified){
 const before=new Set(await mail());
 assert.equal((await post(9999,'/otp',{email:'allowed@example.invalid',create_user:false})).status,200);
 let id;
@@ -41,6 +42,7 @@ assert.ok(!(await follow()));
 const me=await local(9999,'/user',{headers:{authorization:'Bearer '+user}});
 assert.equal(me.status,200);
 const identity=(await me.json()).id;
+if(onVerified)await onVerified(user);
 const refresh_token=tokens.get('refresh_token');
 assert.ok(identity&&refresh_token);
 assert.ok((await post(9999,'/logout?scope=global',{},user)).ok);
@@ -86,5 +88,35 @@ assert.equal(accepted,12);
 for(const r of responses)if(r.ok)assert.deepEqual(await r.json(),[]);
 console.log('PASS isolated PostgREST locked role checks, gateway 12 allowed + 4 throttled, service-only dashboard');
 await delay(61000);
-assert.ok((await signIn()).identity===identity);
+assert.ok((await signIn(async session=>{
+ const business=process.argv[2],received=[];
+ const deps={
+  verify:async token=>{
+   const r=await local(9999,'/user',{headers:{authorization:'Bearer '+token}});
+   assert.equal(r.status,200);
+   const person=await r.json();
+   // Only the fresh CI session. Live revocation and pending-address status need a trusted project adapter.
+   return {...person,active:true,pending_change:false};
+  },
+  rpc:async(name,body)=>{
+   assert.equal(name,'nela_issue_bound');
+   const r=await post(13001,'/rpc/'+name,body,service);
+   assert.ok(r.ok);return r.json();
+  },
+  deliver:async x=>received.push(x)
+ };
+ for(const b of [crypto.randomUUID(),business]){
+  const result=await requestCode({session,business:b,purpose:'login'},deps);
+  assert.deepEqual(result,{received:true});
+ }
+ assert.equal(received.length,1);
+ assert.ok(received[0].business===business&&received[0].to==='allowed@example.invalid');
+ const p={op:'login',salon:'qa-locked-beauty',code:received[0].code};
+ const access=await post(13001,'/rpc/customer_access',{p},service);
+ assert.ok(access.ok);
+ const key=await access.json();
+ assert.ok(!(await post(13001,'/rpc/customer_access',{p},service)).ok);
+ assert.ok((await post(13001,'/rpc/customer_access',{p:{op:'logout_all',key}},service)).ok);
+ console.log('PASS local GoTrue -> private proof -> one tenant-bound code, replay refused, local sink');
+})).identity===identity);
 console.log('PASS same identity recovered by a fresh local magic link after logout');

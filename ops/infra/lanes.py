@@ -132,6 +132,8 @@ try:
     try:
         from scale_ci import exercise as scale
         scale(sql,a,b)
+        from upgrade_ci import upgrade
+        upgrade(sql,name)
         from recovery_ops import rehearse
         rehearse(name)
     finally:
@@ -143,6 +145,12 @@ try:
     account=sql("""insert into public.customers(business_id,display_name,email)
         select id,'QA isolated device','qa-device@example.invalid' from public.businesses where public_slug='qa-locked-beauty'
         returning business_id||'|'||id""")
+    sql("""with contact as (insert into public.customers(business_id,display_name,email)
+          select id,'QA verified','allowed@example.invalid' from public.businesses where public_slug='qa-locked-beauty'
+          returning id,business_id)
+        insert into kavelyq_private.proven_contact(business_id,customer_id,subject_id,evidence,valid_until)
+         select c.business_id,c.id,u.id,gen_random_uuid(),now()+interval '1 hour' from contact c,auth.users u
+         where u.email='allowed@example.invalid'""")
     run(name,account)
     sql((root/'ops/infra/identity_ci.sql').read_text())
     print('PASS synthetic customer token insufficient, one-use code, history logout and replay denial')

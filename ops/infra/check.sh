@@ -44,3 +44,5 @@ node ops/infra/wake.test.mjs
 
 node ops/infra/net-at.cjs >/dev/null
 node --test ops/infra/close.test.cjs ops/infra/resilience.test.mjs ops/infra/provider-day.test.cjs
+
+node --test ops/infra/issuer.test.mjs

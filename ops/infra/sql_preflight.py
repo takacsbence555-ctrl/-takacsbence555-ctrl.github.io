@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 names=set()
-for file in ('optional.sql','controls.sql','usage.sql','fair.sql','budget.sql'):
+for file in ('optional.sql','controls.sql','usage.sql','fair.sql','budget.sql','upgrade_v2.sql'):
     source=(Path(__file__).parent/file).read_text()
     if re.search(r'(?im)\b(?:as|end)\s+\$(?:;|\s*$)',source):
         raise ValueError(f'broken delimiter in {file}')
