@@ -8,6 +8,8 @@ Provider-day adapter validates trusted daily resource bindings across all 7 metr
 
 Private reproduction, staging acceptance, receipt reconciliation, archive checks, recovery and budget operating procedure in ops/infra/OPERATIONS-31.md. Daily adapter and cost tests saved in 7da81e6ba261874df0a5188d17281388af719758. No live integration inferred.
 
+Ops recovery now follows scale_ci so new proof, budget and single-use requeue data are included. Require 4/4 uncertain leases quarantined on restore. Test fixture only. Python compiles. Native CI verification pending.
+
 ---
 
 # NELAVUDARI · 30 Dec 2026 · second infrastructure session · HOLD

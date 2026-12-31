@@ -1,5 +1,5 @@
 """CI only. Accept only the disposable lane clone. Never read a real bucket or runtime environment."""
-import subprocess,hashlib,io,json,re,tempfile,uuid,zipfile
+import time,subprocess,hashlib,io,json,re,tempfile,uuid,zipfile
 from pathlib import Path
 from recovery import db,manifest,query
 from age_recovery import checked,atomic_decrypt_for_drill
@@ -33,6 +33,7 @@ def pack(items):
 def rehearse(source):
     assert __debug__ and re.fullmatch('qa_lanes_[0-9a-f]{32}',source)
     before=manifest(source)
+    begin=time.monotonic()
     parts={'ops.dump':db(['pg_dump','-U','postgres','-Fc',source]),'profile.json':json.dumps(PROFILE).encode()}
     for tenant in 'ab':
         for i,n in enumerate([0,1,65535,65536,65537,131073]):
@@ -56,6 +57,7 @@ def rehearse(source):
         subprocess.run(['age','-r',recipient,'-o',str(encrypted)],input=pack(parts),check=True,stderr=subprocess.PIPE)
         download=replay(encrypted)
         assert digest(download.read_bytes())==digest(encrypted.read_bytes())
+        restored_start=time.monotonic()
         out=path/'restored.zip'
         assert atomic_decrypt_for_drill(key,download,out)
         payload=verify(out.read_bytes(),pins)
@@ -80,10 +82,16 @@ def rehearse(source):
             query(target,(ROOT/'ops/infra/guest_acl.sql').read_text())
             assert query(target,"select public.nela_ops_status()->>'brevo_pending'")=='10001'
             assert query(target,"select not has_function_privilege('anon','public.nela_brevo_event(text,text,bigint)','execute') and not has_table_privilege('authenticated','kavelyq_private.brevo_inbox','select')")=='t'
-            assert query(target,"select count(*) from kavelyq_private.delivery_job where status='leased'")=='1'
+            assert query(target,"select count(*) from kavelyq_private.delivery_job where status='leased'")=='4'
+            assert query(target,"select count(*) from kavelyq_private.spend_ticket")=='10'
+            assert query(target,"select count(*) from kavelyq_private.spend_limit where reserved=cap and cap=100")=='1'
+            assert query(target,"select count(*) from kavelyq_private.delivery_proof where accepted")=='1'
+            assert query(target,"select count(*) from kavelyq_private.requeue_log where attempts=5")=='1'
+            assert query(target,"select not has_function_privilege('authenticated','public.nela_review(uuid,uuid,uuid,text,uuid,boolean)','execute') and not has_function_privilege('anon','public.nela_reserve_cost(uuid,uuid,bigint)','execute')")=='t'
+            print('PASS restored budget tickets, cap, scoped review evidence and requeue log')
             query(target,"update kavelyq_private.delivery_job set due=now()-interval '1 minute' where status='leased'")
             assert query(target,"select public.nela_claim() is null")=='t'
-            assert query(target,"select count(*) from kavelyq_private.delivery_job where status='review'")=='1'
+            assert query(target,"select count(*) from kavelyq_private.delivery_job where status='review'")=='4'
             assert query(target,"select count(*) from kavelyq_private.delivery_job where status='dead'")=='1'
             assert query(target,"select count(*) from kavelyq_private.delivery_job where status='blocked'")=='106'
             from gate_ci import close
@@ -94,6 +102,7 @@ def rehearse(source):
                 dest.parent.mkdir(parents=True,exist_ok=True)
                 with dest.open('xb') as f:f.write(raw)
                 assert digest(dest.read_bytes())==pins[name]
+            print('PASS ops drill seconds, including failure test',round(time.monotonic()-begin,3),'restore phase',round(time.monotonic()-restored_start,3))
             print('PASS optional age restore, 10001 ledger rows, 13 synthetic storage objects with metadata, safe profile, guest grants and 4 negative bundles')
         finally:
             db(['dropdb','-U','postgres',target])

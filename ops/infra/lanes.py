@@ -127,10 +127,10 @@ try:
     exercise(sql,a,b)
     from usage_ci import measure
     measure(sql,a,b)
-    from recovery_ops import rehearse
-    rehearse(name)
     from scale_ci import exercise as scale
     scale(sql,a,b)
+    from recovery_ops import rehearse
+    rehearse(name)
     close(sql)
     from loopback import run
     account=sql("""insert into public.customers(business_id,display_name,email)
