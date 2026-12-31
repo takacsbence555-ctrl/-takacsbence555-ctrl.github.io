@@ -2541,6 +2541,7 @@ async function confirmLiveBooking(){
 function guestManageUrl(token){
  const u=new URL(location.pathname,location.origin);
  u.searchParams.set('salon',BOOKING_BUSINESS);
+ if(state.guestLang==='DE')u.searchParams.set('lang','de');
  u.hash=new URLSearchParams({manage:token}).toString();
  return u.href;
 }
@@ -2561,30 +2562,36 @@ function loadManageTokenFromUrl(){
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token))return false;
  state.guestManageToken=token;return true;
 }
+function guestText(en,de){return state.guestLang==='DE'?de:en}
+let managerRequest=0;
+const pendingGuestChanges=new Set();
 async function openGuestBookingManager(){
+ const request=++managerRequest, revision=drawerRevision;
+ const current=()=>request===managerRequest&&revision===drawerRevision&&token===(state.guestManageToken||state.guestBooking?.manageToken);
  const token=state.guestManageToken||state.guestBooking?.manageToken;
  if(!token)return toast(state.guestLang==="EN"?"Management link unavailable":"Buchungslink nicht verfügbar");
  try{
   const x=await supabaseRpc("get_public_booking_manage",{p_token:token});
-  if(!x)return toast("Booking not found");
+  if(!current())return;
+  if(!x)return toast(guestText("Booking not found","Buchung nicht gefunden"));
   state.guestManageToken=token;syncGuestBookingSummary(x);
   const d=new Date(x.starts_at),locale=state.guestLang==="EN"?"en-GB":"de-AT";const date=d.toLocaleDateString(locale,{timeZone:x.timezone});const time=d.toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit",timeZone:x.timezone});
-  openDrawer('<span class="drawer-kicker">NELAVUDARI · BOOKING</span><h2>'+escLive(x.service_name)+'</h2><p>'+escLive(x.business_name)+' · '+escLive(x.staff_name)+'</p><div class="drawer-section"><div class="detail-grid"><div><small>DATE</small><b>'+date+'</b></div><div><small>TIME</small><b>'+time+'</b></div><div><small>STATUS</small><b>'+escLive(x.status)+'</b></div><div><small>POLICY</small><b>'+x.cancellation_window_hours+'h</b></div></div></div><label>New date<input id="guestManageDate" type="date"></label><button class="secondary" data-action="guest-load-slots">Find times</button><div id="guestManageSlots" class="slot-grid"></div><button class="danger" data-action="guest-self-cancel">Cancel booking</button>');
+  openDrawer('<span class="drawer-kicker">NELAVUDARI · '+guestText('BOOKING','BUCHUNG')+'</span><h2>'+escLive(x.service_name)+'</h2><p>'+escLive(x.business_name)+' · '+escLive(x.staff_name)+'</p><div class="drawer-section"><div class="detail-grid"><div><small>'+guestText('DATE','DATUM')+'</small><b>'+date+'</b></div><div><small>'+guestText('TIME','UHRZEIT')+'</small><b>'+time+'</b></div><div><small>STATUS</small><b>'+escLive(state.guestLang==='DE'?new Map([['confirmed','Bestätigt'],['cancelled','Storniert'],['completed','Abgeschlossen']]).get(x.status)||x.status:x.status)+'</b></div><div><small>'+guestText('POLICY','STORNOFRIST')+'</small><b>'+escLive(String(x.cancellation_window_hours))+'h</b></div></div></div><label>'+guestText('New date','Neues Datum')+'<input id="guestManageDate" type="date"></label><button class="secondary" data-action="guest-load-slots">'+guestText('Find times','Zeiten suchen')+'</button><div id="guestManageSlots" class="slot-grid"></div><button class="danger" data-action="guest-self-cancel">'+guestText('Cancel booking','Buchung stornieren')+'</button>');
   $('[data-action="guest-self-cancel"]').disabled=!x.can_cancel;
   $('[data-action="guest-load-slots"]').disabled=!x.can_cancel;
   void groupControls(token);void guestRights(token,x);const field=$('#guestManageDate');field.value=formatDateTimeLocalInZone(x.starts_at,x.timezone).slice(0,10);field.min=formatDateTimeLocalInZone(new Date().toISOString(),x.timezone).slice(0,10);
- }catch(e){toast("Could not open booking","The management link may no longer be valid.");}
+ }catch{if(current())toast(guestText("Could not open booking","Buchung konnte nicht geöffnet werden"),guestText("The management link may no longer be valid.","Der Buchungslink ist möglicherweise abgelaufen."));}
 }
 let slotRequest=0;
 async function loadGuestManageSlots(){
  const token=state.guestManageToken||state.guestBooking?.manageToken;
  const field=$("#guestManageDate"),box=$("#guestManageSlots"),date=field?.value;
- if(!token||!date||!box)return toast("Choose a date");
+ if(!token||!date||!box)return toast(guestText('Choose a date','Datum wählen'));
  if(field.disabled||field.hidden)return;
  const revision=drawerRevision,request=++slotRequest;
  const current=()=>request===slotRequest&&revision===drawerRevision&&field.isConnected&&!field.hidden&&field.value===date&&token===(state.guestManageToken||state.guestBooking?.manageToken);
  field.oninput=()=>{slotRequest++;box.replaceChildren();};
- box.setAttribute('role','status');box.textContent='Checking…';
+ box.setAttribute('role','status');box.textContent=guestText('Checking…','Wird geprüft …');
  try{
   const slots=await supabaseRpc("get_public_manage_availability",{p_token:token,p_date:date});
   if(!current())return;
@@ -2594,26 +2601,43 @@ async function loadGuestManageSlots(){
    const button=document.createElement('button');
    button.type='button';button.textContent=time;button.dataset.manageTime=time;box.append(button);
    button.onclick=async()=>{
-    if(!current()||field.disabled)return;
+    if(!current()||field.disabled||pendingGuestChanges.has(token))return;
+    pendingGuestChanges.add(token);
     const controls=[field,...box.querySelectorAll('button'),...document.querySelectorAll('[data-action="guest-self-cancel"],[data-action="guest-load-slots"]')].filter(el=>!el.disabled);
     controls.forEach(el=>el.disabled=true);
     try{
      await supabaseRpc("reschedule_public_booking_local",{p_token:token,p_date:date,p_time:time+":00"});
      if(state.guestBooking?.manageToken===token){state.guestBooking.time=time;state.guestBooking.date=date;}
      if(!current())return;
-     saveDemoState();syncGuestBookingSummary();closeDrawer();toast("Booking rescheduled","Your appointment was updated.");
+     saveDemoState();syncGuestBookingSummary();closeDrawer();toast(guestText('Booking rescheduled','Buchung verschoben'),guestText('Your appointment was updated.','Dein Termin wurde aktualisiert.'));
     }catch{
-     if(current()){box.textContent='Change not confirmed. Refresh the booking before retrying.';toast("Could not reschedule","That time may no longer be available.");}
-    }finally{controls.forEach(el=>el.disabled=false);}
+     if(current()){box.textContent=guestText('Change not confirmed. Refresh the booking before retrying.','Änderung nicht bestätigt. Bitte zuerst die Buchung neu laden.');toast(guestText('Could not reschedule','Termin konnte nicht verschoben werden'),guestText('That time may no longer be available.','Dieser Termin ist möglicherweise bereits vergeben.'));}
+    }finally{pendingGuestChanges.delete(token);controls.forEach(el=>el.disabled=el.dataset.policyLocked==='true');}
    };
   }
-  if(!box.childElementCount)box.textContent='No available times';
- }catch{if(current())box.textContent='Could not load times';}
+  if(!box.childElementCount)box.textContent=guestText('No available times','Keine freien Termine');
+ }catch{if(current())box.textContent=guestText('Could not load times','Zeiten konnten nicht geladen werden');}
 }
 async function cancelGuestBooking(){
  const token=state.guestManageToken||state.guestBooking?.manageToken;if(!token)return;
- if(!confirm("Cancel this booking?"))return;
- try{const r=await supabaseRpc("cancel_public_booking",{p_token:token});if(state.guestBooking?.manageToken===token)state.guestBooking.status="Cancelled";saveDemoState();syncGuestBookingSummary();closeDrawer();toast("Booking cancelled",r?.within_policy?"Cancelled within policy.":"Cancelled after the policy deadline.");}catch(e){toast("Could not cancel booking");}
+ const revision=drawerRevision,button=$('[data-action="guest-self-cancel"]');
+ const current=()=>revision===drawerRevision&&token===(state.guestManageToken||state.guestBooking?.manageToken);
+ if(pendingGuestChanges.has(token)||button?.disabled||button?.hidden||!confirm(guestText("Cancel this booking?","Diese Buchung stornieren?")))return;
+ pendingGuestChanges.add(token);
+ const controls=$$('#drawerContent [data-action="guest-load-slots"],#drawerContent [data-action="guest-self-cancel"],#guestManageDate,#guestManageSlots button').filter(el=>!el.disabled);
+ controls.forEach(el=>el.disabled=true);
+ try{
+  const r=await supabaseRpc("cancel_public_booking",{p_token:token});
+  if(state.guestBooking?.manageToken===token){state.guestBooking.status="Cancelled";saveDemoState();syncGuestBookingSummary();}
+  if(!current())return;
+  closeDrawer();
+  toast(guestText("Booking cancelled","Buchung storniert"),r?.within_policy?guestText("Cancelled within policy.","Fristgerecht storniert."):guestText("Cancelled after the policy deadline.","Nach Ablauf der Stornofrist storniert."));
+ }catch{
+  if(current())toast(guestText("Could not cancel booking","Stornierung nicht bestätigt"),guestText("Check the booking before retrying.","Prüfe die Buchung vor einem neuen Versuch."));
+ }finally{
+  pendingGuestChanges.delete(token);
+  controls.forEach(el=>el.disabled=el.dataset.policyLocked==='true');
+ }
 }
 function applyGuestLanguage(lang=state.guestLang){
  state.guestLang=lang==='DE'?'DE':'EN';saveDemoState();
@@ -3184,7 +3208,7 @@ async function guestRights(token,booking){
  try{rights=await supabaseRpc('booking_rights',{p_token:token});}catch{return;}
  if(!parent.isConnected||state.guestManageToken!==token)return;
  if(rights?.strict&&!booking.within_policy){
-  const cancel=parent.querySelector('[data-action="guest-self-cancel"]');if(cancel){cancel.disabled=true;cancel.textContent='Cancellation window closed · Contact salon';}
+  const cancel=parent.querySelector('[data-action="guest-self-cancel"]');if(cancel){cancel.dataset.policyLocked='true';cancel.disabled=true;cancel.textContent=guestText('Cancellation window closed · Contact salon','Stornofrist abgelaufen · Salon kontaktieren');}
  }
  if(!rights?.withdrawal&&!rights?.received)return;
  const box=document.createElement('section');parent.append(box);
@@ -3489,9 +3513,9 @@ function syncGuestBookingSummary(server){
  $('#sumService').textContent=b.service;$('#sumPrice').textContent=money(b.price);
  renderPrivateLink();const cancelled=String(b.status).toLowerCase()==='cancelled';
  $('#sumTime').textContent=b.date+' · '+b.time;$('#sumBarber').textContent=b.barber;
- $('#bookingSuccess h2').textContent=cancelled?'Booking cancelled.':'Booking confirmed.';
- const label=$('#bookingSuccess h2').previousElementSibling;if(label)label.textContent=cancelled?'CANCELLED':'CONFIRMED';
- $('#bookingSuccess p').textContent=cancelled?'Your booking is cancelled. No online payment was charged.':'Your booking was saved. No online payment was charged.';
+ $('#bookingSuccess h2').textContent=cancelled?guestText('Booking cancelled.','Buchung storniert.'):guestText('Booking confirmed.','Buchung bestätigt.');
+ const label=$('#bookingSuccess h2').previousElementSibling;if(label)label.textContent=cancelled?guestText('CANCELLED','STORNIERT'):guestText('CONFIRMED','BESTÄTIGT');
+ $('#bookingSuccess p').textContent=cancelled?guestText('Your booking is cancelled. No online payment was charged.','Deine Buchung wurde storniert. Es erfolgte keine Online-Zahlung.'):guestText('Your booking was saved. No online payment was charged.','Deine Buchung wurde gespeichert. Es erfolgte keine Online-Zahlung.');
 }
 
 async function showWaitOffer(token){

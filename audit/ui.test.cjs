@@ -44,6 +44,46 @@ const settle=()=>new Promise(r=>setTimeout(r,30));
    stale.click();assert.equal(t.qa('[data-manage-time]').length,0);assert.equal(pending.length,2);
   }finally{t.w.fetch=original;t.w.closeDrawer();}
  });
+ async function waitForManager(x){
+  for(let i=0;i<60&&!x.q('#guestManageDate');i++)await settle();
+  assert(x.q('#guestManageDate'),'manager did not open');
+ }
+ await test('German management keeps language in private links',async()=>{
+  const x=setup('https://kavelyq.test/?view=booking&lang=de#manage=11111111-1111-4111-8111-111111111111');
+  await waitForManager(x);
+  assert.equal(x.q('[data-action="guest-self-cancel"]').textContent,'Buchung stornieren');
+  assert.match(x.w.guestManageUrl('example'),/lang=de#manage=example/);
+  assert.equal(x.w.location.hash,'');
+  x.w.close();
+ });
+ await test('late management reads cannot overwrite another drawer',async()=>{
+  const x=setup('https://kavelyq.test/?view=booking#manage=11111111-1111-4111-8111-111111111111');
+  await waitForManager(x);let release;
+  const original=x.w.fetch;
+  x.w.fetch=(...args)=>new Promise(resolve=>release=()=>resolve(original(...args)));
+  const late=x.w.openGuestBookingManager();
+  x.w.openDrawer('<h2>Other</h2>');release();await late;
+  assert.equal(x.q('#drawerContent h2').textContent,'Other');x.w.close();
+ });
+ await test('cancellation serializes writes and never closes a replacement drawer',async()=>{
+  const x=setup('https://kavelyq.test/?view=booking#manage=11111111-1111-4111-8111-111111111111');
+  await waitForManager(x);let release,writes=0;
+  x.w.fetch=()=>new Promise(resolve=>{writes++;release=()=>resolve({ok:true,text:async()=>'{"within_policy":true}'})});
+  const first=x.w.cancelGuestBooking();await x.w.cancelGuestBooking();
+  assert.equal(writes,1);assert(x.q('#guestManageDate').disabled);
+  x.w.openDrawer('<h2>Other</h2>');release();await first;
+  assert.equal(x.q('#drawerContent h2').textContent,'Other');x.w.close();
+ });
+ await test('strict policy arriving during a failed reschedule stays locked',async()=>{
+  const x=setup('https://kavelyq.test/?view=booking#manage=11111111-1111-4111-8111-111111111111');
+  await waitForManager(x);await x.w.loadGuestManageSlots();
+  let fail;
+  x.w.fetch=u=>u.endsWith('/booking_rights')?Promise.resolve({ok:true,text:async()=>'{"strict":true}'}):new Promise((_,reject)=>fail=reject);
+  const move=x.q('[data-manage-time]').onclick();
+  await x.w.guestRights('11111111-1111-4111-8111-111111111111',{within_policy:false});
+  fail(Error('offline'));await move;
+  assert(x.q('[data-action="guest-self-cancel"]').disabled);x.w.close();
+ });
  await test('manage booking → availability → reschedule',async()=>{t.q('[data-action="manage-guest-booking"]').click();await settle();assert(t.q('#guestManageDate'));t.q('#guestManageDate').value='2026-10-03';await t.w.eval('loadGuestManageSlots()');assert.equal(t.qa('[data-manage-time]').length,2);t.q('[data-manage-time]').click();await settle();assert(t.requests.some(r=>r.fn==='reschedule_public_booking_local'));assert(t.q('#sumTime').textContent.includes('2026-10-03'))});
  await test('manage booking → cancellation',async()=>{await t.w.eval('cancelGuestBooking()');assert(t.requests.some(r=>r.fn==='cancel_public_booking'));assert.equal(t.q('#bookingSuccess h2').textContent,'Booking cancelled.');t.w.applyGuestLanguage();assert.equal(t.q('#bookingSuccess h2').textContent,'Booking cancelled.')});
  await test('invalid inputs never submit',async()=>{const x=setup();await settle();x.q("[data-service]").click();x.q("[data-barber]").click();await settle();x.q("[data-time]").click();x.q('#guestName').value='X';x.q('#guestEmail').value='bad';await x.w.eval('confirmLiveBooking()');assert.equal(x.requests.filter(r=>r.fn.startsWith('create_')).length,0);x.dom.window.close()});

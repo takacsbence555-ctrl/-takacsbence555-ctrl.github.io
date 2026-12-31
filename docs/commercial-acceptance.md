@@ -135,3 +135,8 @@ Only synthetic EUR. New sandbox_sale documents snapshot the effective booking-da
 - N — Supplier name summaries use the existing server suggestion after open orders. Round each line at thousandth-unit precision and aggregate cents exactly. Never place an order. Grouped labels are estimates, not payee identities. Untrusted values and duplicates suppress the summary.
 - N — 5,000 synthetic items, 50 supplier labels, fractional quantities, markup and zero-cost warnings. Exact appointment scenarios, including totals over the Number safe integer range. Owner planning panels support lang=de. Broader owner localization is incomplete.
 - N — Sandbox file-backed SQLite reopened after an interrupted insert. 20 clients across five businesses using one shared connection. Check same-key conflict, stale status, duplicate, price change and refund. No external service or launch approval.
+
+## 31 December · customer changes
+
+- N — Late reads cannot replace another drawer, cancellation issued once on repeat click, late strict policy survives move failure. German private links and cancellation summary.
+- Browser — Synthetic Europe/Vienna spring change at 2030-03-31 01:30 UTC → 03:30. Delayed cancellation must leave subsequent drawer intact. See browser CI for result. Still require real iPhone Safari.

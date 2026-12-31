@@ -187,3 +187,30 @@ test('German account sign-in, session revoke and sign-out without a booking toke
  const exposed=await page.evaluate(()=>JSON.stringify([location.href,localStorage,sessionStorage,document.querySelector('#drawer').innerHTML]));
  expect(exposed).not.toContain(code);expect(exposed).not.toContain('mock-session-marker');
 });
+
+test('German private booking uses salon DST and ignores a late cancellation after switching drawers',async({page})=>{
+ const token='11111111-1111-4111-8111-111111111111';
+ let writes=0,release;
+ const wait=new Promise(resolve=>release=resolve);
+ await page.route('**/rpc/get_public_booking_manage',route=>route.fulfill({json:{
+  booking_id:'qa',service_name:'Cut',staff_name:'QA',business_name:'Example',
+  starts_at:'2030-03-31T01:30:00Z',timezone:'Europe/Vienna',status:'confirmed',can_cancel:true,cancellation_window_hours:24
+ }}));
+ for(const fn of ['booking_rights','manage_visit'])await page.route('**/rpc/'+fn,route=>route.fulfill({json:{}}));
+ await page.route('**/rpc/cancel_public_booking',async route=>{
+  writes++;await wait;await route.fulfill({json:{within_policy:true}});
+ });
+ await page.goto('/?view=booking&salon=demo-beauty&lang=de#manage='+token);
+ const cancel=page.getByRole('button',{name:'Buchung stornieren',exact:true});
+ await expect(cancel).toBeVisible();
+ await expect(page.locator('#drawerContent')).toContainText('03:30');
+ expect(page.url()).not.toContain(token);
+ page.on('dialog',d=>d.accept());
+ await page.evaluate(()=>{window.finishedChanges=Promise.all([cancelGuestBooking(),cancelGuestBooking()]);});
+ await expect.poll(()=>writes).toBe(1);
+ await expect(cancel).toBeDisabled();
+ await page.evaluate(()=>openDrawer('<h2>Other</h2>'));
+ release();await page.evaluate(()=>window.finishedChanges);
+ await expect(page.getByRole('heading',{name:'Other',exact:true})).toBeVisible();
+ expect(writes).toBe(1);
+});
