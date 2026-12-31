@@ -6,6 +6,8 @@ Local 41/41 Node, 3/3 backup watcher tests, 22 migration hashes verified.
 
 Provider-day adapter validates trusted daily resource bindings across all 7 metrics, rejects client tenant labels and conflicting repeats, blocks missing contributions, accepts exact repeats. Monthly correction hash also covers zero-fee reattribution. Optional work adapter requires a successful budget ticket, uses a local fallback on denial. 46/46 local Node tests including 35000 synthetic meter readings. No provider access, active billing, live credentials or external activation. UTC daily evidence must be verified outside the adapter. Run node --test ops/infra/{attribute,provider-day,close}.test.cjs. Use a new private close directory for this evidence format.
 
+Private reproduction, staging acceptance, receipt reconciliation, archive checks, recovery and budget operating procedure in ops/infra/OPERATIONS-31.md. Daily adapter and cost tests saved in 7da81e6ba261874df0a5188d17281388af719758. No live integration inferred.
+
 ---
 
 # NELAVUDARI · 30 Dec 2026 · second infrastructure session · HOLD
